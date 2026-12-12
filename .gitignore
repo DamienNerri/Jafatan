@@ -1,0 +1,26 @@
+# Xcode (projet généré par XcodeGen)
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+build/
+*.ipa
+*.dSYM.zip
+
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# Supabase
+supabase/.temp/
+supabase/.branches/
+
+# Secrets
+.env
+.env.*
+*.p12
+*.mobileprovision
+
+# macOS
+.DS_Store
