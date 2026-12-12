@@ -1,45 +1,54 @@
 import SwiftUI
 import JafatanCore
 
-/// État de l'écran d'accueil. Écran provisoire du socle, remplacé par le vrai accueil à l'étape 1.
+/// État de l'écran d'accueil : affiche les cibles du profil enregistré.
 @MainActor
 final class HomeViewModel: ObservableObject {
-    @Published private(set) var greeting = "Salut ! Prêt à attaquer ?"
-    @Published private(set) var targets: NutritionTargets?
+    @Published private(set) var profile: UserProfile
 
-    /// Charge des cibles d'exemple pour vérifier le branchement avec JafatanCore.
-    func loadExample() {
-        guard let profile = try? BodyProfile(weightKg: 80, heightCm: 180, ageYears: 30, sex: .male, activity: .moderate) else {
-            targets = nil
-            return
-        }
-        targets = NutritionCalculator.targets(profile, goal: .loseWeight, pace: .moderate)
+    init(profile: UserProfile) {
+        self.profile = profile
     }
 
-    var caloriesText: String {
-        guard let targets else { return "–" }
-        return "\(targets.calories) kcal"
+    var greeting: String {
+        switch profile.goal {
+        case .loseWeight: return "Salut ! Voici tes cibles pour avancer vers ton objectif 💪"
+        case .gainMass: return "Salut ! Voici tes cibles pour prendre du muscle 💪"
+        }
+    }
+
+    var targets: NutritionTargets { profile.targets }
+
+    var caloriesText: String { "\(targets.calories) kcal" }
+
+    func update(_ profile: UserProfile) {
+        self.profile = profile
     }
 }
 
 struct HomeView: View {
-    @StateObject private var viewModel = HomeViewModel()
+    @ObservedObject var viewModel: HomeViewModel
+    let onEditProfile: () -> Void
 
     var body: some View {
-        VStack(spacing: 24) {
-            Text("Jafatan")
-                .font(.system(.largeTitle, design: .rounded).bold())
-                .foregroundStyle(Color.accentColor)
-            Text(viewModel.greeting)
-                .font(.title3)
-            Text(viewModel.caloriesText)
-                .font(.system(size: 48, weight: .bold, design: .rounded))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Jafatan")
+                    .font(.system(.largeTitle, design: .rounded).bold())
+                    .foregroundStyle(Color.accentColor)
+                Text(viewModel.greeting)
+                    .font(.title3)
+                    .foregroundStyle(Color.jafTextPrimary)
+                TargetsView(targets: viewModel.targets)
+                Button(action: onEditProfile) {
+                    Label("Modifier mon profil", systemImage: "person.crop.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+            }
+            .padding()
         }
-        .padding()
-        .onAppear { viewModel.loadExample() }
+        .background(Color.jafBackground.ignoresSafeArea())
     }
-}
-
-#Preview {
-    HomeView()
 }
