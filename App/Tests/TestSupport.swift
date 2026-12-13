@@ -1,5 +1,6 @@
 import Foundation
 import JafatanCore
+@testable import Jafatan
 
 /// Stockage en mémoire pour les tests.
 final class InMemoryProfileStore: ProfileStore {
