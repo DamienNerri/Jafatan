@@ -1,0 +1,9 @@
+// Réglages communs de l'app (versionné, sans aucune valeur privée).
+// Les vraies valeurs vont dans Config/Secrets.xcconfig, ignoré par git :
+// copie Config/Secrets.example.xcconfig et remplis-le (voir le README).
+// Sans ce fichier, l'app compile et affiche « Configuration Supabase manquante ».
+
+SUPABASE_URL =
+SUPABASE_ANON_KEY =
+
+#include? "Secrets.xcconfig"

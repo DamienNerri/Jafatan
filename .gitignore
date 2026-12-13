@@ -17,6 +17,7 @@ supabase/.temp/
 supabase/.branches/
 
 # Secrets
+Config/Secrets.xcconfig
 .env
 .env.*
 *.p12

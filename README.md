@@ -21,6 +21,20 @@ xcodegen generate
 open Jafatan.xcodeproj
 ```
 
+### Configurer Supabase en local
+
+L'URL et la clé anon du projet Supabase ne sont jamais dans le dépôt (il est public). Elles sont lues depuis `Config/Secrets.xcconfig`, ignoré par git :
+
+```bash
+cp Config/Secrets.example.xcconfig Config/Secrets.xcconfig
+# puis remplis SUPABASE_URL (écrite https:/$()/… à cause des commentaires xcconfig) et SUPABASE_ANON_KEY
+xcodegen generate
+```
+
+Sans ce fichier, l'app compile quand même (c'est le cas de la CI) et affiche « Configuration Supabase manquante ».
+
+Connexion : l'app demande un code à 6 chiffres envoyé par e-mail (pas de mot de passe, pas de lien magique). Côté projet Supabase (Authentication > Email Templates), le modèle « Magic Link » doit afficher le code avec `{{ .Token }}`. Par défaut, Supabase limite l'envoi à quelques e-mails par heure : l'app affiche alors un message pour patienter.
+
 Tests du cœur, sur n'importe quelle machine avec Swift 5.9 ou plus :
 
 ```bash

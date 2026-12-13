@@ -131,7 +131,7 @@ final class OnboardingViewModelTests: XCTestCase {
         let saved = try XCTUnwrap(viewModel.finish())
 
         // Nouveau lancement : un nouveau RootViewModel relit le fichier.
-        let root = RootViewModel(store: FileProfileStore(fileURL: url))
+        let root = RootViewModel(store: FileProfileStore(fileURL: url), auth: FakeAuthService())
         root.load()
         XCTAssertEqual(root.profile, saved)
     }
