@@ -66,4 +66,20 @@ public struct BodyProfile: Codable, Equatable, Sendable {
         self.sex = sex
         self.activity = activity
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case weightKg, heightCm, ageYears, sex, activity
+    }
+
+    /// Le décodage repasse par les bornes : un fichier modifié à la main ne peut pas contourner les garde-fous.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            weightKg: try container.decode(Double.self, forKey: .weightKg),
+            heightCm: try container.decode(Double.self, forKey: .heightCm),
+            ageYears: try container.decode(Int.self, forKey: .ageYears),
+            sex: try container.decode(Sex.self, forKey: .sex),
+            activity: try container.decode(ActivityLevel.self, forKey: .activity)
+        )
+    }
 }
