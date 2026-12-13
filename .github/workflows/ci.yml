@@ -25,6 +25,30 @@ jobs:
         working-directory: Packages/JafatanCore
         run: swift test --parallel
 
+  supabase:
+    name: Supabase (migrations + tests RLS)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer la CLI Supabase
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+
+      - name: Démarrer Supabase en local (applique les migrations)
+        run: >
+          supabase start
+          -x studio,imgproxy,storage-api,edge-runtime,logflare,vector,supavisor,realtime,postgres-meta,mailpit
+
+      - name: Tests pgTAP (RLS)
+        run: supabase test db
+
+      - name: Arrêter Supabase
+        if: always()
+        run: supabase stop --no-backup
+
   ios:
     name: App iOS (build + tests, macOS)
     runs-on: macos-15
