@@ -8,6 +8,9 @@ options:
 packages:
   JafatanCore:
     path: Packages/JafatanCore
+  Supabase:
+    url: https://github.com/supabase/supabase-swift
+    from: 2.20.0
 
 settings:
   base:
@@ -24,10 +27,17 @@ targets:
       - App/Resources
     dependencies:
       - package: JafatanCore
+      - package: Supabase
+        product: Supabase
+    configFiles:
+      Debug: Config/Base.xcconfig
+      Release: Config/Base.xcconfig
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.damiennerri.jafatan
         GENERATE_INFOPLIST_FILE: YES
+        # Clés SUPABASE_URL et SUPABASE_ANON_KEY, fusionnées avec l'Info.plist généré.
+        INFOPLIST_FILE: App/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Jafatan
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait

@@ -29,6 +29,7 @@ final class HomeViewModel: ObservableObject {
 struct HomeView: View {
     @ObservedObject var viewModel: HomeViewModel
     let onEditProfile: () -> Void
+    let onSignOut: () -> Void
 
     var body: some View {
         ScrollView {
@@ -46,6 +47,12 @@ struct HomeView: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
+                Button(action: onSignOut) {
+                    Label("Se déconnecter", systemImage: "rectangle.portrait.and.arrow.right")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(Color.jafTextSecondary)
             }
             .padding()
         }
