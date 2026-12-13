@@ -4,7 +4,7 @@ Lis ce fichier en entier avant toute modification.
 
 ## Contexte
 - Le contexte du projet est dans Notion, espace **Jafatan** (Espace Perso de Damien) : Vision, Utilisateurs, Fonctionnalités, Choix techniques, Design et ton, Décisions, Agents.
-- Les tâches sont dans la base Notion **🎫 Tickets pour Claude**. Un ticket = une branche = une pull request.
+- Les tâches sont dans la base Notion **🎫 Tickets pour Claude**. Un ticket = une branche = une pull request. Circuit : À faire → En cours → À valider (Relecture puis Ship) → Terminé (fusionné par Ship). Damien n'a aucune interaction avec ce circuit.
 - Chaque agent suit sa fiche dans la page Notion **8. Agents**.
 
 ## Stack
@@ -14,7 +14,7 @@ Lis ce fichier en entier avant toute modification.
 - IA de l'app : Mistral (offre gratuite) en principal, Gemini (offre gratuite) en secours, appelés **uniquement côté serveur** via une interface unique.
 
 ## Règles absolues
-1. **Jamais de commit ni de push sur `main`.** Toujours une branche `jaf-<numéro>-<titre-court>` et une pull request. Seul Damien fusionne.
+1. **Jamais de commit ni de push sur `main`.** Toujours une branche `jaf-<numéro>-<titre-court>` et une pull request. **Seul Ship fusionne** (skill `ship`, mode « valider ») : uniquement une PR ouverte vers `main`, fusionnable, dont tous les check-runs sont verts, qui a reçu « ✅ Relecture OK » sans commit poussé depuis, et dont les tickets « Dépend de » sont « Terminé ». Il fusionne en squash puis passe le ticket à « Terminé ». Aucun autre agent ne fusionne. Damien peut aussi fusionner à la main.
 2. **Aucun secret dans le dépôt** (il est public) : pas de clé API, pas de mot de passe, pas d'URL privée. Variables d'environnement et secrets GitHub uniquement.
 3. **Calculs nutritionnels en code**, jamais par l'IA. Toute nouvelle règle de calcul vient avec ses tests.
 4. **Sécurité santé** : planchers caloriques et vitesses maximales sont définis dans `JafatanCore` et testés. Ne jamais les abaisser sans ticket validé par Damien.
