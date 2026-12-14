@@ -161,7 +161,7 @@ struct FoodCookingSection: View {
 
 // MARK: - Composants
 
-private struct SectionTitle: View {
+struct SectionTitle: View {
     let text: String
 
     init(_ text: String) {
@@ -176,7 +176,7 @@ private struct SectionTitle: View {
     }
 }
 
-private struct LabeledValue: View {
+struct LabeledValue: View {
     let title: String
     let value: String
 

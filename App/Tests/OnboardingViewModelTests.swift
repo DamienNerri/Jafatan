@@ -95,6 +95,10 @@ final class OnboardingViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.isLastStep)
         XCTAssertEqual(viewModel.progress, 1, accuracy: 0.0001)
         viewModel.back()
+        XCTAssertEqual(viewModel.step, .sportWeek)
+        viewModel.back()
+        XCTAssertEqual(viewModel.step, .sportLevel)
+        viewModel.back()
         XCTAssertEqual(viewModel.step, .foodCooking)
         viewModel.back()
         XCTAssertEqual(viewModel.step, .foodDiet)
@@ -104,7 +108,68 @@ final class OnboardingViewModelTests: XCTestCase {
 
     func testFoodStepsComeBeforeSummary() {
         let steps = OnboardingViewModel.Step.allCases
-        XCTAssertEqual(Array(steps.suffix(3)), [.foodDiet, .foodCooking, .summary])
+        XCTAssertEqual(Array(steps.suffix(5)), [.foodDiet, .foodCooking, .sportLevel, .sportWeek, .summary])
+    }
+
+    func testSportStepsHaveValidDefaults() {
+        let viewModel = filledViewModel()
+        XCTAssertNil(viewModel.validationError(for: .sportLevel))
+        XCTAssertNil(viewModel.validationError(for: .sportWeek))
+        let sport = viewModel.profile?.sport
+        XCTAssertEqual(sport?.level, .beginner)
+        XCTAssertEqual(sport?.sessionsPerWeek, 3)
+        XCTAssertEqual(sport?.sessionMinutes, 45)
+        XCTAssertEqual(sport?.equipment, [.bodyweight])
+        XCTAssertEqual(sport?.fixedActivities, [])
+    }
+
+    func testInvalidSportValuesBlockTheirStepWithClearMessage() {
+        let viewModel = filledViewModel()
+        for _ in 0..<OnboardingViewModel.Step.sportLevel.rawValue {
+            viewModel.next()
+        }
+        XCTAssertEqual(viewModel.step, .sportLevel)
+
+        viewModel.sport.sessionsPerWeek = 8
+        XCTAssertEqual(viewModel.validationError(for: .sportLevel), "Choisis entre 1 et 7 séances par semaine.")
+        XCTAssertNil(viewModel.validationError(for: .sportWeek))
+        viewModel.next()
+        XCTAssertEqual(viewModel.step, .sportLevel)
+        XCTAssertEqual(viewModel.errorMessage, "Choisis entre 1 et 7 séances par semaine.")
+        XCTAssertNil(viewModel.profile)
+
+        viewModel.sport.sessionsPerWeek = 3
+        viewModel.next()
+        XCTAssertEqual(viewModel.step, .sportWeek)
+
+        viewModel.sport.toggle(.bodyweight)
+        XCTAssertEqual(
+            viewModel.validationError(for: .sportWeek),
+            "Choisis au moins un équipement : le poids du corps, ça compte !"
+        )
+        XCTAssertNil(viewModel.validationError(for: .sportLevel))
+        viewModel.next()
+        XCTAssertEqual(viewModel.step, .sportWeek)
+    }
+
+    func testFinishSavesSportPreferences() throws {
+        let recorder = SaveRecorder()
+        let viewModel = filledViewModel(recorder: recorder)
+        viewModel.sport.level = .advanced
+        viewModel.sport.sessionsPerWeek = 5
+        viewModel.sport.toggle(.fullGym)
+        viewModel.sport.newActivityWeekday = .tuesday
+        viewModel.sport.newActivityName = "Piscine"
+        viewModel.sport.newActivityMinutes = 60
+        viewModel.sport.addFixedActivity()
+
+        let saved = try XCTUnwrap(viewModel.finish())
+        let sport = try XCTUnwrap(saved.sport)
+        XCTAssertEqual(sport.level, .advanced)
+        XCTAssertEqual(sport.sessionsPerWeek, 5)
+        XCTAssertEqual(sport.equipment, [.fullGym, .bodyweight])
+        XCTAssertEqual(sport.fixedActivities, [try FixedActivity(weekday: .tuesday, name: "Piscine", minutes: 60)])
+        XCTAssertEqual(recorder.saved, [saved])
     }
 
     func testFoodStepsHaveValidDefaults() {
@@ -202,11 +267,12 @@ final class OnboardingViewModelTests: XCTestCase {
     }
 
     func testPrefillsFromExistingProfile() {
-        let existing = Fixtures.profile(goal: .gainMass, pace: .slow, food: Fixtures.food())
+        let existing = Fixtures.profile(goal: .gainMass, pace: .slow, food: Fixtures.food(), sport: Fixtures.sport())
         let viewModel = OnboardingViewModel(save: { _ in }, existing: existing)
         XCTAssertEqual(viewModel.ageText, "30")
         XCTAssertEqual(viewModel.weightText, "80")
         XCTAssertEqual(viewModel.food.diet, .vegetarian)
+        XCTAssertEqual(viewModel.sport.level, .intermediate)
         XCTAssertEqual(viewModel.profile, existing)
     }
 }

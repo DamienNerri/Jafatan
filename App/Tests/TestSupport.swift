@@ -67,6 +67,7 @@ final class FakeRemoteProfileStore: RemoteProfileStore {
             pace: row.pace,
             // Comme le serveur : sans préférences envoyées, la colonne garde sa valeur.
             foodPreferences: row.foodPreferences.preferences ?? self.row?.foodPreferences.preferences,
+            sportPreferences: row.sportPreferences.preferences ?? self.row?.sportPreferences.preferences,
             updatedAt: serverNow
         )
         self.row = saved
@@ -79,11 +80,12 @@ enum Fixtures {
         goal: Goal = .loseWeight,
         pace: Pace = .moderate,
         weightKg: Double = 80,
-        food: FoodPreferences? = nil
+        food: FoodPreferences? = nil,
+        sport: SportPreferences? = nil
     ) -> UserProfile {
         // Valeurs dans les bornes : ne peut pas échouer.
         let body = try! BodyProfile(weightKg: weightKg, heightCm: 180, ageYears: 30, sex: .male, activity: .moderate)
-        return UserProfile(body: body, goal: goal, pace: pace, food: food)
+        return UserProfile(body: body, goal: goal, pace: pace, food: food, sport: sport)
     }
 
     static func food(diet: Diet = .vegetarian, meals: Int = 4) -> FoodPreferences {
@@ -97,6 +99,19 @@ enum Fixtures {
             budget: .tight,
             batchCooking: true,
             mealsPerDay: meals
+        )
+    }
+
+    static func sport(level: SportLevel = .intermediate, sessions: Int = 4, fixed: [FixedActivity]? = nil) -> SportPreferences {
+        // Valeurs dans les bornes : ne peut pas échouer.
+        try! SportPreferences(
+            level: level,
+            sessionsPerWeek: sessions,
+            sessionMinutes: 50,
+            equipment: [.dumbbells, .bench],
+            dislikedExercises: ["burpees"],
+            fixedActivities: fixed ?? [try! FixedActivity(weekday: .tuesday, name: "Piscine", minutes: 60)],
+            injuries: "Genou droit fragile"
         )
     }
 

@@ -117,3 +117,49 @@ extension Budget {
         }
     }
 }
+
+extension SportLevel {
+    var label: String {
+        switch self {
+        case .beginner: return "Débutant"
+        case .intermediate: return "Intermédiaire"
+        case .advanced: return "Confirmé"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .beginner: return "Tu débutes ou tu reprends après une longue pause"
+        case .intermediate: return "Tu t'entraînes régulièrement depuis quelques mois"
+        case .advanced: return "Tu t'entraînes depuis longtemps et tu connais les mouvements"
+        }
+    }
+}
+
+extension Equipment {
+    var label: String {
+        switch self {
+        case .fullGym: return "Salle complète"
+        case .dumbbells: return "Haltères"
+        case .bodyweight: return "Poids du corps"
+        case .resistanceBands: return "Élastiques"
+        case .kettlebell: return "Kettlebell"
+        case .pullUpBar: return "Barre de traction"
+        case .bench: return "Banc"
+        }
+    }
+}
+
+extension Weekday {
+    var label: String {
+        switch self {
+        case .monday: return "Lundi"
+        case .tuesday: return "Mardi"
+        case .wednesday: return "Mercredi"
+        case .thursday: return "Jeudi"
+        case .friday: return "Vendredi"
+        case .saturday: return "Samedi"
+        case .sunday: return "Dimanche"
+        }
+    }
+}

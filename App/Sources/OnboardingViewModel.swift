@@ -1,7 +1,8 @@
 import Foundation
 import JafatanCore
 
-/// État du questionnaire de profil. La validation s'appuie sur les bornes de `BodyProfile` et de `FoodPreferences`.
+/// État du questionnaire de profil. La validation s'appuie sur les bornes de `BodyProfile`, `FoodPreferences`
+/// et `SportPreferences`.
 @MainActor
 final class OnboardingViewModel: ObservableObject {
 
@@ -13,6 +14,8 @@ final class OnboardingViewModel: ObservableObject {
         case pace
         case foodDiet
         case foodCooking
+        case sportLevel
+        case sportWeek
         case summary
 
         var title: String {
@@ -24,6 +27,8 @@ final class OnboardingViewModel: ObservableObject {
             case .pace: return "Ton rythme"
             case .foodDiet: return "Ce que tu manges"
             case .foodCooking: return "Ta cuisine"
+            case .sportLevel: return "Ton niveau sportif"
+            case .sportWeek: return "Ta semaine sportive"
             case .summary: return "Tes cibles du jour"
             }
         }
@@ -41,6 +46,8 @@ final class OnboardingViewModel: ObservableObject {
     @Published var pace: Pace?
     /// Préférences alimentaires (écrans `foodDiet` et `foodCooking`).
     let food: FoodPreferencesViewModel
+    /// Préférences sport (écrans `sportLevel` et `sportWeek`).
+    let sport: SportPreferencesViewModel
 
     /// Enregistre le profil sur l'iPhone ; l'envoi au serveur se fait ensuite, sans bloquer.
     private let save: (UserProfile) throws -> Void
@@ -48,6 +55,7 @@ final class OnboardingViewModel: ObservableObject {
     init(save: @escaping (UserProfile) throws -> Void, existing: UserProfile? = nil) {
         self.save = save
         self.food = FoodPreferencesViewModel(existing: existing?.food)
+        self.sport = SportPreferencesViewModel(existing: existing?.sport)
         if let existing {
             sex = existing.body.sex
             ageText = String(existing.body.ageYears)
@@ -123,6 +131,10 @@ final class OnboardingViewModel: ObservableObject {
             return food.dietStepError
         case .foodCooking:
             return food.cookingStepError
+        case .sportLevel:
+            return sport.levelStepError
+        case .sportWeek:
+            return sport.weekStepError
         case .summary:
             return nil
         }
@@ -137,9 +149,10 @@ final class OnboardingViewModel: ObservableObject {
               let weight = NumberInput.decimal(weightText),
               let height = NumberInput.decimal(heightText),
               let body = try? BodyProfile(weightKg: weight, heightCm: height, ageYears: age, sex: sex, activity: activity),
-              let preferences = food.preferences
+              let foodPreferences = food.preferences,
+              let sportPreferences = sport.preferences
         else { return nil }
-        return UserProfile(body: body, goal: goal, pace: pace, food: preferences)
+        return UserProfile(body: body, goal: goal, pace: pace, food: foodPreferences, sport: sportPreferences)
     }
 
     /// Cibles affichées au récapitulatif, calculées par `NutritionCalculator`.

@@ -209,6 +209,94 @@ final class ProfileRowTests: XCTestCase {
         }
     }
 
+    // MARK: - Préférences sport
+
+    private func sport() throws -> SportPreferences {
+        try SportPreferences(
+            level: .intermediate,
+            sessionsPerWeek: 4,
+            sessionMinutes: 50,
+            equipment: [.dumbbells, .bench],
+            dislikedExercises: ["burpees"],
+            fixedActivities: [try FixedActivity(weekday: .tuesday, name: "Piscine", minutes: 60)],
+            injuries: ""
+        )
+    }
+
+    private func decodeRow(sport: String) throws -> ProfileRow {
+        let json = """
+        {"id":"11111111-2222-3333-4444-555555555555","weight_kg":80,"height_cm":180,"age_years":30,
+         "sex":"male","activity":"moderate","goal":"loseWeight","pace":"slow",
+         "food_preferences":{},"sport_preferences":\(sport),"updated_at":"2026-12-14T01:38:31Z"}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(ProfileRow.self, from: Data(json.utf8))
+    }
+
+    func testEmptySportPreferencesObjectMeansNotFilledYet() throws {
+        let row = try decodeRow(sport: "{}")
+        XCTAssertEqual(row.sportPreferences, .empty)
+        XCTAssertNil(try row.toUserProfile().sport)
+    }
+
+    func testSportPreferencesObjectIsDecoded() throws {
+        let row = try decodeRow(sport: """
+        {"level":"intermediate","sessions_per_week":4,"session_minutes":50,"equipment":["bench","dumbbells"],
+         "disliked_exercises":["burpees"],"fixed_activities":[{"weekday":"tuesday","name":"Piscine","minutes":60}],
+         "injuries":""}
+        """)
+        XCTAssertEqual(try row.toUserProfile().sport, try sport())
+    }
+
+    func testOutOfRangeSportPreferencesThrowInsteadOfBypassingBounds() throws {
+        let row = try decodeRow(sport: """
+        {"level":"beginner","sessions_per_week":12,"session_minutes":45,"equipment":["bodyweight"]}
+        """)
+        XCTAssertEqual(row.sportPreferences, .invalid)
+        XCTAssertThrowsError(try row.toUserProfile()) { error in
+            XCTAssertEqual(error as? ProfileRowError, .invalidSportPreferences)
+        }
+    }
+
+    func testMissingSportPreferencesColumnIsReadAsEmpty() throws {
+        let json = """
+        {"id":"11111111-2222-3333-4444-555555555555","weight_kg":80,"height_cm":180,"age_years":30,
+         "sex":"male","activity":"moderate","goal":"loseWeight","pace":"slow"}
+        """
+        let row = try JSONDecoder().decode(ProfileRow.self, from: Data(json.utf8))
+        XCTAssertEqual(row.sportPreferences, .empty)
+        XCTAssertNil(try row.toUserProfile().sport)
+    }
+
+    func testProfileWithSportRoundTripsThroughRow() throws {
+        let original = try profile().with(food: try food()).with(sport: try sport())
+        let row = ProfileRow(profile: original, userId: userId)
+        XCTAssertEqual(row.sportPreferences, .value(try sport()))
+        XCTAssertEqual(try row.toUserProfile(), original)
+
+        let decoded = try JSONDecoder().decode(ProfileRow.self, from: try JSONEncoder().encode(row))
+        XCTAssertEqual(decoded, row)
+    }
+
+    func testPayloadsContainSportPreferencesWhenFilled() throws {
+        let row = ProfileRow(profile: try profile().with(sport: try sport()), userId: userId)
+        let update = try keys(of: row.updatePayload)
+        XCTAssertEqual(update, ["activity", "age_years", "goal", "height_cm", "pace", "sex", "sport_preferences", "weight_kg"])
+        let insert = try keys(of: row.insertPayload)
+        XCTAssertEqual(insert, ["activity", "age_years", "goal", "height_cm", "id", "pace", "sex", "sport_preferences", "weight_kg"])
+
+        let data = try JSONEncoder().encode(row.updatePayload)
+        let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let sent = try XCTUnwrap(object["sport_preferences"] as? [String: Any])
+        XCTAssertEqual(sent["sessions_per_week"] as? Int, 4)
+        XCTAssertEqual(sent["level"] as? String, "intermediate")
+        // Données destinées à l'IA : jamais d'identité.
+        for forbidden in ["name", "email", "id"] {
+            XCTAssertNil(sent[forbidden], forbidden)
+        }
+    }
+
     private func keys<T: Encodable>(of value: T) throws -> [String] {
         let data = try JSONEncoder().encode(value)
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -218,7 +306,7 @@ final class ProfileRowTests: XCTestCase {
 
 private extension ProfileRow.CodingKeys {
     static var allRawValues: [String] {
-        let keys: [ProfileRow.CodingKeys] = [.id, .weightKg, .heightCm, .ageYears, .sex, .activity, .goal, .pace, .foodPreferences, .updatedAt]
+        let keys: [ProfileRow.CodingKeys] = [.id, .weightKg, .heightCm, .ageYears, .sex, .activity, .goal, .pace, .foodPreferences, .sportPreferences, .updatedAt]
         return keys.map { $0.rawValue }
     }
 }
