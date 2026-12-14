@@ -100,7 +100,7 @@ struct OnboardingView: View {
             NumberField(title: "Poids", unit: "kg", text: $viewModel.weightText, keyboard: .decimalPad)
             NumberField(title: "Taille", unit: "cm", text: $viewModel.heightText, keyboard: .decimalPad)
         case .activity:
-            Text("Hors séances de sport : on les comptera à part.")
+            Text("Compte tout : ton boulot, tes déplacements et tes séances de sport.")
                 .foregroundStyle(Color.jafTextSecondary)
             ForEach(ActivityLevel.allCases, id: \.self) { level in
                 OptionRow(title: level.label, detail: level.detail, isSelected: viewModel.activity == level) {

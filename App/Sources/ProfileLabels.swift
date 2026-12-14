@@ -23,11 +23,11 @@ extension ActivityLevel {
 
     var detail: String {
         switch self {
-        case .sedentary: return "Travail assis, peu de marche"
-        case .light: return "Un peu de marche chaque jour"
-        case .moderate: return "Souvent debout ou en mouvement"
-        case .active: return "Métier physique ou beaucoup de marche"
-        case .veryActive: return "Métier très physique toute la journée"
+        case .sedentary: return "Travail assis, peu ou pas de sport"
+        case .light: return "Sport 1 à 3 fois par semaine"
+        case .moderate: return "Sport 3 à 5 fois par semaine"
+        case .active: return "Sport 6 à 7 fois par semaine ou métier physique"
+        case .veryActive: return "Sport intense chaque jour et métier physique"
         }
     }
 }

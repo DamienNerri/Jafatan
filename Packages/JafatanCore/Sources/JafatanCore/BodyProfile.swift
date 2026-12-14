@@ -17,7 +17,7 @@ public enum Pace: String, Codable, CaseIterable, Sendable {
     case fast
 }
 
-/// Niveau d'activité quotidien (hors séances planifiées), avec le facteur multiplicateur du métabolisme de base.
+/// Niveau d'activité global, séances de sport comprises, avec le facteur multiplicateur du métabolisme de base.
 public enum ActivityLevel: String, Codable, CaseIterable, Sendable {
     case sedentary
     case light
