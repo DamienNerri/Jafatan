@@ -157,6 +157,148 @@ final class RootViewModelTests: XCTestCase {
         XCTAssertEqual(root.profile, profile)
     }
 
+    // MARK: - Retour du réseau (relecture n°1)
+
+    func testPendingCacheOlderThanServerIsNotUploadedWhenNetworkReturns() async {
+        let local = Fixtures.profile(weightKg: 82)
+        let server = Fixtures.profile(weightKg: 76)
+        let store = InMemoryProfileStore(stored: Fixtures.cached(local, owner: user.id, updatedAt: older, pending: true))
+        let remote = FakeRemoteProfileStore(row: Fixtures.row(server, owner: user.id, updatedAt: newer))
+        remote.isOffline = true
+        let root = makeRoot(store: store, remote: remote)
+
+        await root.restoreSession()
+        XCTAssertEqual(root.profile, local)
+
+        remote.isOffline = false
+        await root.flushPending()
+
+        XCTAssertEqual(remote.upsertCount, 0)
+        XCTAssertEqual(remote.row, Fixtures.row(server, owner: user.id, updatedAt: newer))
+        XCTAssertEqual(root.profile, server)
+        XCTAssertEqual(store.stored, Fixtures.cached(server, owner: user.id, updatedAt: newer))
+        XCTAssertEqual(store.stored?.pendingUpload, false)
+    }
+
+    func testLegacyFileDoesNotOverwriteServerProfileWhenNetworkReturns() async {
+        let legacy = Fixtures.profile(weightKg: 90)
+        let server = Fixtures.profile(goal: .gainMass)
+        let store = InMemoryProfileStore(stored: Fixtures.cached(legacy, owner: nil, updatedAt: .distantPast, pending: true))
+        let remote = FakeRemoteProfileStore(row: Fixtures.row(server, owner: user.id, updatedAt: older))
+        remote.isOffline = true
+        let root = makeRoot(store: store, remote: remote)
+
+        await root.restoreSession()
+        XCTAssertEqual(root.profile, legacy)
+
+        remote.isOffline = false
+        await root.flushPending()
+
+        XCTAssertEqual(remote.upsertCount, 0)
+        XCTAssertEqual(root.profile, server)
+        XCTAssertEqual(store.stored, Fixtures.cached(server, owner: user.id, updatedAt: older))
+    }
+
+    func testPendingCacheNewerThanServerIsSentWhenNetworkReturns() async {
+        let local = Fixtures.profile(weightKg: 78)
+        let store = InMemoryProfileStore(stored: Fixtures.cached(local, owner: user.id, updatedAt: newer, pending: true))
+        let remote = FakeRemoteProfileStore(row: Fixtures.row(Fixtures.profile(weightKg: 82), owner: user.id, updatedAt: older))
+        remote.isOffline = true
+        let root = makeRoot(store: store, remote: remote)
+        await root.restoreSession()
+
+        remote.isOffline = false
+        await root.flushPending()
+
+        XCTAssertEqual(remote.upsertedRows, [ProfileRow(profile: local, userId: user.id)])
+        XCTAssertEqual(root.profile, local)
+        XCTAssertEqual(store.stored, Fixtures.cached(local, owner: user.id, updatedAt: remote.serverNow))
+    }
+
+    func testPendingCacheIsSentWhenServerHasNoRow() async {
+        let local = Fixtures.profile()
+        let store = InMemoryProfileStore(stored: Fixtures.cached(local, owner: user.id, updatedAt: older, pending: true))
+        let remote = FakeRemoteProfileStore()
+        remote.isOffline = true
+        let root = makeRoot(store: store, remote: remote)
+        await root.restoreSession()
+
+        remote.isOffline = false
+        await root.flushPending()
+
+        XCTAssertEqual(remote.upsertCount, 1)
+        XCTAssertEqual(remote.row?.id, user.id)
+        XCTAssertEqual(store.stored?.pendingUpload, false)
+    }
+
+    func testStillOfflineKeepsPendingCache() async {
+        let cached = Fixtures.cached(Fixtures.profile(), owner: user.id, updatedAt: newer, pending: true)
+        let store = InMemoryProfileStore(stored: cached)
+        let remote = FakeRemoteProfileStore(row: Fixtures.row(owner: user.id, updatedAt: older))
+        remote.isOffline = true
+        let root = makeRoot(store: store, remote: remote)
+        await root.restoreSession()
+
+        await root.flushPending()
+
+        XCTAssertEqual(store.stored, cached)
+        XCTAssertEqual(root.profile, cached.profile)
+        XCTAssertEqual(remote.upsertedRows, [])
+    }
+
+    func testSecondSaveIsSentEvenIfPhoneClockIsBehindServer() async throws {
+        // Le faux serveur date ses écritures en 2027 : l'horloge de l'iPhone est « en retard ».
+        let store = InMemoryProfileStore()
+        let remote = FakeRemoteProfileStore()
+        let root = makeRoot(store: store, remote: remote)
+        await root.restoreSession()
+
+        let first = Fixtures.profile(weightKg: 80)
+        try root.saveLocally(first)
+        await root.didSave(first)
+        let second = Fixtures.profile(weightKg: 79)
+        try root.saveLocally(second)
+        await root.didSave(second)
+
+        XCTAssertEqual(remote.upsertCount, 2)
+        XCTAssertEqual(remote.row?.weightKg, 79)
+        XCTAssertEqual(root.profile, second)
+        XCTAssertEqual(store.stored?.pendingUpload, false)
+    }
+
+    func testLocalEditDuringSlowFetchIsNotOverwrittenByServer() async {
+        let server = Fixtures.profile(weightKg: 76)
+        let edited = Fixtures.cached(Fixtures.profile(weightKg: 74), owner: user.id, updatedAt: newer, pending: true)
+        let store = InMemoryProfileStore(stored: Fixtures.cached(Fixtures.profile(weightKg: 80), owner: user.id, updatedAt: older))
+        let remote = FakeRemoteProfileStore(row: Fixtures.row(server, owner: user.id, updatedAt: newer))
+        remote.duringFetch = { store.stored = edited }
+        let root = makeRoot(store: store, remote: remote)
+
+        await root.restoreSession()
+
+        XCTAssertEqual(store.stored, edited)
+        XCTAssertEqual(root.profile, edited.profile)
+    }
+
+    func testFailedFetchAttachesLegacyCacheToAccount() async {
+        let profile = Fixtures.profile()
+        let store = InMemoryProfileStore(stored: Fixtures.cached(profile, owner: nil, updatedAt: .distantPast, pending: true))
+        let remote = FakeRemoteProfileStore()
+        remote.isOffline = true
+        let root = makeRoot(store: store, remote: remote)
+
+        await root.restoreSession()
+
+        XCTAssertEqual(root.profile, profile)
+        XCTAssertEqual(store.stored?.ownerId, user.id)
+        XCTAssertEqual(store.stored?.pendingUpload, true)
+
+        // Un autre compte sur cet iPhone ne voit pas ce cache.
+        let other = RootViewModel(store: store, remote: remote, auth: FakeAuthService(storedUser: AuthUser(id: UUID())))
+        await other.restoreSession()
+        XCTAssertNil(other.profile)
+    }
+
     func testUploadedWeightIsRoundedLikeTheServer() async throws {
         let store = InMemoryProfileStore()
         let root = makeRoot(store: store)

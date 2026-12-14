@@ -33,6 +33,8 @@ final class FakeRemoteProfileStore: RemoteProfileStore {
     var isOffline = false
     /// Horodatage renvoyé par le serveur à chaque écriture.
     var serverNow = Date(timeIntervalSince1970: 1_800_000_000)
+    /// Exécuté pendant `fetch`, avant la réponse : simule une modification locale pendant un appel lent.
+    var duringFetch: (() -> Void)?
 
     private(set) var fetchCount = 0
     private(set) var upsertCount = 0
@@ -44,6 +46,7 @@ final class FakeRemoteProfileStore: RemoteProfileStore {
 
     func fetch(userId: UUID) async throws -> ProfileRow? {
         fetchCount += 1
+        duringFetch?()
         if isOffline { throw URLError(.notConnectedToInternet) }
         guard let row, row.id == userId else { return nil }
         return row

@@ -25,14 +25,23 @@ final class ProfileRepository {
     }
 
     /// Enregistre le profil sur l'iPhone, marqué « à envoyer ». Ne touche pas au réseau.
+    ///
+    /// La date est toujours postérieure à la dernière version connue (horloge du serveur) : une
+    /// modification faite ici gagne contre la version d'où elle part, même si l'horloge de l'iPhone retarde.
     func saveLocally(_ profile: UserProfile, userId: UUID) throws {
-        try local.save(CachedProfile(ownerId: userId, profile: profile, updatedAt: now(), pendingUpload: true))
+        var updatedAt = now()
+        if let known = ownCache(for: userId)?.updatedAt, known >= updatedAt {
+            updatedAt = known.addingTimeInterval(0.001)
+        }
+        try local.save(CachedProfile(ownerId: userId, profile: profile, updatedAt: updatedAt, pendingUpload: true))
     }
 
     /// Compare le cache et le serveur, applique la règle de conflit et envoie le local s'il est plus récent.
     /// Renvoie le profil à afficher (`nil` : questionnaire). Sans réseau, renvoie le cache local.
     func sync(userId: UUID) async -> UserProfile? {
-        let mine = ownCache(for: userId)
+        // Contenu brut du cache avant l'appel réseau (éventuellement celui d'un autre compte).
+        let before = try? local.load()
+        let mine = before.flatMap { $0.belongs(to: userId) ? $0 : nil }
         guard let remote else { return mine?.profile }
 
         let remoteCached: CachedProfile?
@@ -40,7 +49,16 @@ final class ProfileRepository {
             // Une ligne invalide côté serveur est traitée comme absente : le local la remplacera.
             remoteCached = try await remote.fetch(userId: userId).flatMap { try? CachedProfile(row: $0) }
         } catch {
-            return mine?.profile
+            // Sans réseau : on garde le cache. Un ancien fichier sans propriétaire est rattaché à ce compte
+            // (toujours en attente d'envoi) pour qu'un autre compte ne le voie pas.
+            guard (try? local.load()) == before else { return ownCache(for: userId)?.profile }
+            guard var adopted = mine else { return nil }
+            if adopted.ownerId == nil {
+                adopted.ownerId = userId
+                adopted.pendingUpload = true
+                try? local.save(adopted)
+            }
+            return adopted.profile
         }
 
         switch ProfileSync.resolve(local: mine, remote: remoteCached, userId: userId) {
@@ -48,6 +66,10 @@ final class ProfileRepository {
             return nil
         case .useRemote:
             guard let remoteCached else { return mine?.profile }
+            // Le profil a pu être modifié pendant le fetch : on n'écrase pas une modification plus récente.
+            guard (try? local.load()) == before else {
+                return ownCache(for: userId)?.profile ?? remoteCached.profile
+            }
             try? local.save(remoteCached)
             return remoteCached.profile
         case .uploadLocal:
@@ -56,12 +78,14 @@ final class ProfileRepository {
         }
     }
 
-    /// Envoie le profil local s'il attend un envoi (retour au premier plan, après un enregistrement).
+    /// Profil en attente d'envoi (retour au premier plan, après un enregistrement) : passe par `sync`,
+    /// qui relit le serveur et n'envoie le local que s'il est plus récent. Un cache en attente plus
+    /// ancien que le serveur (autre iPhone, ancien fichier) est remplacé, jamais l'inverse.
     /// Renvoie le profil à afficher.
     func flushPending(userId: UUID) async -> UserProfile? {
         guard let mine = ownCache(for: userId) else { return nil }
         guard mine.pendingUpload, remote != nil else { return mine.profile }
-        return await upload(mine, userId: userId)
+        return await sync(userId: userId)
     }
 
     // MARK: - Privé
