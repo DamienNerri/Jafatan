@@ -1,0 +1,135 @@
+import Foundation
+import XCTest
+@testable import JafatanCore
+
+final class ProfileRowTests: XCTestCase {
+
+    private let userId = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
+
+    private func profile(
+        weight: Double = 80,
+        height: Double = 180,
+        age: Int = 30,
+        sex: Sex = .male,
+        activity: ActivityLevel = .moderate,
+        goal: Goal = .loseWeight,
+        pace: Pace = .moderate
+    ) throws -> UserProfile {
+        UserProfile(
+            body: try BodyProfile(weightKg: weight, heightCm: height, ageYears: age, sex: sex, activity: activity),
+            goal: goal,
+            pace: pace
+        )
+    }
+
+    func testRoundTripForEveryEnumValue() throws {
+        for sex in Sex.allCases {
+            for activity in ActivityLevel.allCases {
+                for goal in Goal.allCases {
+                    for pace in Pace.allCases {
+                        let original = try profile(weight: 72.5, height: 178.5, sex: sex, activity: activity, goal: goal, pace: pace)
+                        let row = ProfileRow(profile: original, userId: userId)
+                        XCTAssertEqual(row.id, userId)
+                        XCTAssertEqual(row.sex, sex.rawValue)
+                        XCTAssertEqual(row.activity, activity.rawValue)
+                        XCTAssertEqual(row.goal, goal.rawValue)
+                        XCTAssertEqual(row.pace, pace.rawValue)
+                        XCTAssertEqual(try row.toUserProfile(), original)
+                    }
+                }
+            }
+        }
+    }
+
+    func testWeightIsRoundedToTwoDecimalsAndHeightToOne() throws {
+        let row = ProfileRow(profile: try profile(weight: 80.123, height: 178.46), userId: userId)
+        XCTAssertEqual(row.weightKg, 80.12)
+        XCTAssertEqual(row.heightCm, 178.5)
+        XCTAssertEqual(try row.toUserProfile().body.weightKg, 80.12)
+    }
+
+    func testRoundingKeepsBoundsValid() throws {
+        let row = ProfileRow(profile: try profile(weight: 299.999, height: 229.99), userId: userId)
+        XCTAssertEqual(row.weightKg, 300)
+        XCTAssertEqual(row.heightCm, 230)
+        XCTAssertNoThrow(try row.toUserProfile())
+    }
+
+    func testOutOfRangeRowThrowsInsteadOfCrashing() {
+        let row = ProfileRow(
+            id: userId, weightKg: 80, heightCm: 180, ageYears: 12,
+            sex: "male", activity: "moderate", goal: "loseWeight", pace: "slow"
+        )
+        XCTAssertThrowsError(try row.toUserProfile()) { error in
+            XCTAssertEqual(error as? BodyProfileError, .ageOutOfRange)
+        }
+    }
+
+    func testUnknownEnumValueThrows() {
+        let cases: [(ProfileRow, String)] = [
+            (ProfileRow(id: userId, weightKg: 80, heightCm: 180, ageYears: 30, sex: "other", activity: "moderate", goal: "loseWeight", pace: "slow"), "sex"),
+            (ProfileRow(id: userId, weightKg: 80, heightCm: 180, ageYears: 30, sex: "male", activity: "couch", goal: "loseWeight", pace: "slow"), "activity"),
+            (ProfileRow(id: userId, weightKg: 80, heightCm: 180, ageYears: 30, sex: "male", activity: "moderate", goal: "maintain", pace: "slow"), "goal"),
+            (ProfileRow(id: userId, weightKg: 80, heightCm: 180, ageYears: 30, sex: "male", activity: "moderate", goal: "loseWeight", pace: "turbo"), "pace"),
+        ]
+        for (row, column) in cases {
+            XCTAssertThrowsError(try row.toUserProfile()) { error in
+                guard case let .unknownValue(failedColumn, _)? = error as? ProfileRowError else {
+                    return XCTFail("Erreur inattendue : \(error)")
+                }
+                XCTAssertEqual(failedColumn, column)
+            }
+        }
+    }
+
+    func testDecodesServerJSONWithSnakeCaseColumns() throws {
+        let json = """
+        {"id":"11111111-2222-3333-4444-555555555555","weight_kg":80.12,"height_cm":178.5,"age_years":34,
+         "sex":"female","activity":"veryActive","goal":"gainMass","pace":"fast","updated_at":"2026-12-14T01:38:31Z"}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let row = try decoder.decode(ProfileRow.self, from: Data(json.utf8))
+        XCTAssertEqual(row.id, userId)
+        XCTAssertEqual(row.updatedAt, Date(timeIntervalSince1970: 1_797_212_311))
+        let decoded = try row.toUserProfile()
+        XCTAssertEqual(decoded.body.sex, .female)
+        XCTAssertEqual(decoded.body.activity, .veryActive)
+        XCTAssertEqual(decoded.goal, .gainMass)
+        XCTAssertEqual(decoded.pace, .fast)
+        XCTAssertEqual(decoded.body.weightKg, 80.12)
+    }
+
+    func testPayloadsContainOnlyBusinessColumnsAndNoIdentity() throws {
+        let row = ProfileRow(profile: try profile(), userId: userId, updatedAt: Date())
+        let update = try keys(of: row.updatePayload)
+        XCTAssertEqual(update, ["activity", "age_years", "goal", "height_cm", "pace", "sex", "weight_kg"])
+
+        let insert = try keys(of: row.insertPayload)
+        XCTAssertEqual(insert, ["activity", "age_years", "goal", "height_cm", "id", "pace", "sex", "weight_kg"])
+
+        // Jamais de nom, d'e-mail, ni de préférences écrasées.
+        for forbidden in ["name", "email", "food_preferences", "sport_preferences", "updated_at", "created_at"] {
+            XCTAssertFalse(insert.contains(forbidden), forbidden)
+            XCTAssertFalse(update.contains(forbidden), forbidden)
+        }
+    }
+
+    func testSelectedColumnsMatchCodingKeys() {
+        let columns = ProfileRow.selectedColumns.split(separator: ",").map(String.init)
+        XCTAssertEqual(columns, ProfileRow.CodingKeys.allRawValues)
+    }
+
+    private func keys<T: Encodable>(of value: T) throws -> [String] {
+        let data = try JSONEncoder().encode(value)
+        let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return object.keys.sorted()
+    }
+}
+
+private extension ProfileRow.CodingKeys {
+    static var allRawValues: [String] {
+        let keys: [ProfileRow.CodingKeys] = [.id, .weightKg, .heightCm, .ageYears, .sex, .activity, .goal, .pace, .updatedAt]
+        return keys.map { $0.rawValue }
+    }
+}

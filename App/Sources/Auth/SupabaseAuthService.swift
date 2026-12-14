@@ -7,13 +7,9 @@ import Supabase
 final class SupabaseAuthService: AuthService {
     private let client: SupabaseClient
 
-    init(config: AppConfig) {
-        client = SupabaseClient(supabaseURL: config.supabaseURL, supabaseKey: config.supabaseAnonKey)
-    }
-
-    /// Service prêt à l'emploi, ou `nil` si la configuration Supabase est absente.
-    static func makeDefault() -> SupabaseAuthService? {
-        AppConfig.fromBundle().map { SupabaseAuthService(config: $0) }
+    /// Le client est partagé avec l'accès aux données (voir `SupabaseServices`).
+    init(client: SupabaseClient) {
+        self.client = client
     }
 
     func currentUser() async -> AuthUser? {

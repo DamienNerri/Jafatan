@@ -36,10 +36,11 @@ final class OnboardingViewModel: ObservableObject {
     @Published var goal: Goal?
     @Published var pace: Pace?
 
-    private let store: ProfileStore
+    /// Enregistre le profil sur l'iPhone ; l'envoi au serveur se fait ensuite, sans bloquer.
+    private let save: (UserProfile) throws -> Void
 
-    init(store: ProfileStore, existing: UserProfile? = nil) {
-        self.store = store
+    init(save: @escaping (UserProfile) throws -> Void, existing: UserProfile? = nil) {
+        self.save = save
         if let existing {
             sex = existing.body.sex
             ageText = String(existing.body.ageYears)
@@ -140,7 +141,7 @@ final class OnboardingViewModel: ObservableObject {
             return nil
         }
         do {
-            try store.save(profile)
+            try save(profile)
             errorMessage = nil
             return profile
         } catch {

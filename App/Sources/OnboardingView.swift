@@ -7,8 +7,13 @@ struct OnboardingView: View {
     private let onFinish: (UserProfile) -> Void
     private let onCancel: (() -> Void)?
 
-    init(store: ProfileStore, existing: UserProfile? = nil, onCancel: (() -> Void)? = nil, onFinish: @escaping (UserProfile) -> Void) {
-        _viewModel = StateObject(wrappedValue: OnboardingViewModel(store: store, existing: existing))
+    init(
+        save: @escaping (UserProfile) throws -> Void,
+        existing: UserProfile? = nil,
+        onCancel: (() -> Void)? = nil,
+        onFinish: @escaping (UserProfile) -> Void
+    ) {
+        _viewModel = StateObject(wrappedValue: OnboardingViewModel(save: save, existing: existing))
         self.onFinish = onFinish
         self.onCancel = onCancel
     }
@@ -240,5 +245,5 @@ struct MacroTile: View {
 }
 
 #Preview {
-    OnboardingView(store: ProfileStorage.defaultStore()) { _ in }
+    OnboardingView(save: { _ in }) { _ in }
 }

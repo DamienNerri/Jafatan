@@ -2,34 +2,94 @@ import Foundation
 import JafatanCore
 @testable import Jafatan
 
-/// Stockage en mémoire pour les tests.
+/// Stockage local en mémoire pour les tests.
 final class InMemoryProfileStore: ProfileStore {
-    var stored: UserProfile?
+    var stored: CachedProfile?
     var failOnSave = false
     private(set) var saveCount = 0
 
     struct SaveError: Error {}
 
-    init(stored: UserProfile? = nil) {
+    init(stored: CachedProfile? = nil) {
         self.stored = stored
     }
 
-    func load() throws -> UserProfile? { stored }
+    func load() throws -> CachedProfile? { stored }
 
-    func save(_ profile: UserProfile) throws {
+    func save(_ cached: CachedProfile) throws {
         if failOnSave { throw SaveError() }
         saveCount += 1
-        stored = profile
+        stored = cached
     }
 
     func delete() throws { stored = nil }
 }
 
+/// Faux serveur `profiles` : ligne programmable, panne réseau simulée, appels comptés.
+final class FakeRemoteProfileStore: RemoteProfileStore {
+    /// Ligne « en base ».
+    var row: ProfileRow?
+    /// Simule l'absence de réseau : chaque appel lève `URLError(.notConnectedToInternet)`.
+    var isOffline = false
+    /// Horodatage renvoyé par le serveur à chaque écriture.
+    var serverNow = Date(timeIntervalSince1970: 1_800_000_000)
+    /// Exécuté pendant `fetch`, avant la réponse : simule une modification locale pendant un appel lent.
+    var duringFetch: (() -> Void)?
+
+    private(set) var fetchCount = 0
+    private(set) var upsertCount = 0
+    private(set) var upsertedRows: [ProfileRow] = []
+
+    init(row: ProfileRow? = nil) {
+        self.row = row
+    }
+
+    func fetch(userId: UUID) async throws -> ProfileRow? {
+        fetchCount += 1
+        duringFetch?()
+        if isOffline { throw URLError(.notConnectedToInternet) }
+        guard let row, row.id == userId else { return nil }
+        return row
+    }
+
+    func upsert(_ row: ProfileRow) async throws -> ProfileRow {
+        upsertCount += 1
+        if isOffline { throw URLError(.notConnectedToInternet) }
+        upsertedRows.append(row)
+        let saved = ProfileRow(
+            id: row.id,
+            weightKg: row.weightKg,
+            heightCm: row.heightCm,
+            ageYears: row.ageYears,
+            sex: row.sex,
+            activity: row.activity,
+            goal: row.goal,
+            pace: row.pace,
+            updatedAt: serverNow
+        )
+        self.row = saved
+        return saved
+    }
+}
+
 enum Fixtures {
-    static func profile(goal: Goal = .loseWeight, pace: Pace = .moderate) -> UserProfile {
+    static func profile(goal: Goal = .loseWeight, pace: Pace = .moderate, weightKg: Double = 80) -> UserProfile {
         // Valeurs dans les bornes : ne peut pas échouer.
-        let body = try! BodyProfile(weightKg: 80, heightCm: 180, ageYears: 30, sex: .male, activity: .moderate)
+        let body = try! BodyProfile(weightKg: weightKg, heightCm: 180, ageYears: 30, sex: .male, activity: .moderate)
         return UserProfile(body: body, goal: goal, pace: pace)
+    }
+
+    static func cached(
+        _ profile: UserProfile = Fixtures.profile(),
+        owner: UUID?,
+        updatedAt: Date = Date(timeIntervalSince1970: 1_700_000_000),
+        pending: Bool = false
+    ) -> CachedProfile {
+        CachedProfile(ownerId: owner, profile: profile, updatedAt: updatedAt, pendingUpload: pending)
+    }
+
+    static func row(_ profile: UserProfile = Fixtures.profile(), owner: UUID, updatedAt: Date) -> ProfileRow {
+        ProfileRow(profile: profile, userId: owner, updatedAt: updatedAt)
     }
 }
 

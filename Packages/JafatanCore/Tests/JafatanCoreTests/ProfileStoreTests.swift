@@ -27,24 +27,38 @@ final class ProfileStoreTests: XCTestCase {
         )
     }
 
+    private func sampleCached(pending: Bool = false) throws -> CachedProfile {
+        CachedProfile(
+            ownerId: UUID(),
+            profile: try sampleProfile(),
+            updatedAt: Date(timeIntervalSince1970: 1_797_212_311.123456),
+            pendingUpload: pending
+        )
+    }
+
     func testLoadReturnsNilWhenNothingSaved() throws {
         XCTAssertNil(try makeStore().load())
     }
 
     func testSaveThenLoadWithNewStoreKeepsProfile() throws {
-        let profile = try sampleProfile()
-        try makeStore().save(profile)
+        let cached = try sampleCached(pending: true)
+        try makeStore().save(cached)
         // Nouvelle instance : simule un redémarrage de l'app.
-        XCTAssertEqual(try makeStore().load(), profile)
+        XCTAssertEqual(try makeStore().load(), cached)
     }
 
     func testSaveOverwritesPreviousProfile() throws {
         let store = makeStore()
-        try store.save(try sampleProfile())
-        let updated = UserProfile(
-            body: try BodyProfile(weightKg: 90, heightCm: 185, ageYears: 40, sex: .male, activity: .active),
-            goal: .loseWeight,
-            pace: .fast
+        try store.save(try sampleCached())
+        let updated = CachedProfile(
+            ownerId: UUID(),
+            profile: UserProfile(
+                body: try BodyProfile(weightKg: 90, heightCm: 185, ageYears: 40, sex: .male, activity: .active),
+                goal: .loseWeight,
+                pace: .fast
+            ),
+            updatedAt: Date(),
+            pendingUpload: false
         )
         try store.save(updated)
         XCTAssertEqual(try store.load(), updated)
@@ -52,24 +66,60 @@ final class ProfileStoreTests: XCTestCase {
 
     func testDeleteRemovesProfile() throws {
         let store = makeStore()
-        try store.save(try sampleProfile())
+        try store.save(try sampleCached())
         try store.delete()
         XCTAssertNil(try store.load())
         // Supprimer deux fois ne plante pas.
         XCTAssertNoThrow(try store.delete())
     }
 
+    func testLegacyFileFromBeforeSyncIsStillReadable() throws {
+        // Format écrit par JAF-3 : un UserProfile nu.
+        let store = makeStore()
+        try FileManager.default.createDirectory(
+            at: store.fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let legacy = try sampleProfile()
+        try JSONEncoder().encode(legacy).write(to: store.fileURL)
+
+        let loaded = try XCTUnwrap(try store.load())
+        XCTAssertEqual(loaded.profile, legacy)
+        XCTAssertNil(loaded.ownerId)
+        XCTAssertEqual(loaded.updatedAt, .distantPast)
+        XCTAssertTrue(loaded.pendingUpload)
+    }
+
     func testLoadRejectsOutOfRangeValuesInFile() throws {
         let store = makeStore()
-        try store.save(try sampleProfile())
+        try store.save(try sampleCached())
         let data = try Data(contentsOf: store.fileURL)
         var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        var body = try XCTUnwrap(json["body"] as? [String: Any])
+        var profile = try XCTUnwrap(json["profile"] as? [String: Any])
+        var body = try XCTUnwrap(profile["body"] as? [String: Any])
         body["ageYears"] = 12
-        json["body"] = body
+        profile["body"] = body
+        json["profile"] = profile
         try JSONSerialization.data(withJSONObject: json).write(to: store.fileURL)
         XCTAssertThrowsError(try store.load()) { error in
             XCTAssertEqual(error as? BodyProfileError, .ageOutOfRange)
+        }
+    }
+
+    func testLoadRejectsOutOfRangeValuesInLegacyFile() throws {
+        let store = makeStore()
+        try FileManager.default.createDirectory(
+            at: store.fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let data = try JSONEncoder().encode(try sampleProfile())
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try XCTUnwrap(json["body"] as? [String: Any])
+        body["weightKg"] = 10
+        json["body"] = body
+        try JSONSerialization.data(withJSONObject: json).write(to: store.fileURL)
+        XCTAssertThrowsError(try store.load()) { error in
+            XCTAssertEqual(error as? BodyProfileError, .weightOutOfRange)
         }
     }
 
