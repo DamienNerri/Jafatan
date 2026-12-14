@@ -65,6 +65,8 @@ final class FakeRemoteProfileStore: RemoteProfileStore {
             activity: row.activity,
             goal: row.goal,
             pace: row.pace,
+            // Comme le serveur : sans préférences envoyées, la colonne garde sa valeur.
+            foodPreferences: row.foodPreferences.preferences ?? self.row?.foodPreferences.preferences,
             updatedAt: serverNow
         )
         self.row = saved
@@ -73,10 +75,29 @@ final class FakeRemoteProfileStore: RemoteProfileStore {
 }
 
 enum Fixtures {
-    static func profile(goal: Goal = .loseWeight, pace: Pace = .moderate, weightKg: Double = 80) -> UserProfile {
+    static func profile(
+        goal: Goal = .loseWeight,
+        pace: Pace = .moderate,
+        weightKg: Double = 80,
+        food: FoodPreferences? = nil
+    ) -> UserProfile {
         // Valeurs dans les bornes : ne peut pas échouer.
         let body = try! BodyProfile(weightKg: weightKg, heightCm: 180, ageYears: 30, sex: .male, activity: .moderate)
-        return UserProfile(body: body, goal: goal, pace: pace)
+        return UserProfile(body: body, goal: goal, pace: pace, food: food)
+    }
+
+    static func food(diet: Diet = .vegetarian, meals: Int = 4) -> FoodPreferences {
+        // Valeurs dans les bornes : ne peut pas échouer.
+        try! FoodPreferences(
+            diet: diet,
+            refusedFoods: ["brocoli"],
+            allergens: [.peanuts],
+            otherIntolerances: "",
+            maxCookingMinutes: 20,
+            budget: .tight,
+            batchCooking: true,
+            mealsPerDay: meals
+        )
     }
 
     static func cached(

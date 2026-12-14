@@ -21,6 +21,22 @@ final class HomeViewModel: ObservableObject {
 
     var caloriesText: String { "\(targets.calories) kcal" }
 
+    /// Résumé des préférences alimentaires, ou invitation à les remplir.
+    var foodSummary: String {
+        guard let food = profile.food else {
+            return "Dis-nous ce que tu aimes manger pour des menus faits pour toi."
+        }
+        var parts = [
+            food.diet.label,
+            "\(food.mealsPerDay) repas par jour",
+            "\(food.maxCookingMinutes) min max",
+        ]
+        if !food.allergens.isEmpty || !food.otherIntolerances.isEmpty {
+            parts.append("allergies prises en compte")
+        }
+        return parts.joined(separator: " · ")
+    }
+
     func update(_ profile: UserProfile) {
         self.profile = profile
     }
@@ -29,6 +45,7 @@ final class HomeViewModel: ObservableObject {
 struct HomeView: View {
     @ObservedObject var viewModel: HomeViewModel
     let onEditProfile: () -> Void
+    let onEditFood: () -> Void
     let onSignOut: () -> Void
 
     var body: some View {
@@ -41,6 +58,27 @@ struct HomeView: View {
                     .font(.title3)
                     .foregroundStyle(Color.jafTextPrimary)
                 TargetsView(targets: viewModel.targets)
+                Button(action: onEditFood) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "fork.knife")
+                            .font(.title2)
+                            .foregroundStyle(Color.accentColor)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Mes préférences alimentaires")
+                                .font(.headline)
+                                .foregroundStyle(Color.jafTextPrimary)
+                            Text(viewModel.foodSummary)
+                                .font(.subheadline)
+                                .foregroundStyle(Color.jafTextSecondary)
+                                .multilineTextAlignment(.leading)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(Color.jafTextSecondary)
+                    }
+                    .jafCardStyle()
+                }
+                .buttonStyle(.plain)
                 Button(action: onEditProfile) {
                     Label("Modifier mon profil", systemImage: "person.crop.circle")
                         .frame(maxWidth: .infinity)

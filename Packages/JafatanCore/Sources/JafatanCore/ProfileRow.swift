@@ -4,12 +4,33 @@ import Foundation
 public enum ProfileRowError: Error, Equatable, Sendable {
     /// Une colonne d'énumération contient une valeur inconnue de l'app.
     case unknownValue(column: String, value: String)
+    /// `food_preferences` n'est pas un objet de préférences valide (valeur hors bornes, clé manquante…).
+    case invalidFoodPreferences
+}
+
+/// Contenu de la colonne jsonb `food_preferences`.
+public enum FoodPreferencesColumn: Equatable, Sendable {
+    /// `{}` (valeur par défaut du serveur) : préférences pas encore remplies.
+    case empty
+    case value(FoodPreferences)
+    /// Objet illisible ou hors bornes : `toUserProfile()` lève une erreur.
+    case invalid
+
+    public init(_ preferences: FoodPreferences?) {
+        self = preferences.map { .value($0) } ?? .empty
+    }
+
+    /// Préférences à envoyer, ou `nil` pour ne pas toucher à la colonne.
+    public var preferences: FoodPreferences? {
+        if case let .value(preferences) = self { return preferences }
+        return nil
+    }
 }
 
 /// Ligne de la table Supabase `profiles` (colonnes métier uniquement).
 ///
 /// Aucun nom ni e-mail : seul l'identifiant du compte (`auth.uid()`) relie la ligne à l'utilisateur.
-/// Les préférences (`food_preferences`, `sport_preferences`) ne sont ni lues ni envoyées ici.
+/// `food_preferences` est lue et envoyée ; `sport_preferences` ne l'est pas encore.
 public struct ProfileRow: Codable, Equatable, Sendable {
     public let id: UUID
     public let weightKg: Double
@@ -19,11 +40,12 @@ public struct ProfileRow: Codable, Equatable, Sendable {
     public let activity: String
     public let goal: String
     public let pace: String
+    public let foodPreferences: FoodPreferencesColumn
     /// Horodatage du serveur ; `nil` pour une ligne pas encore envoyée.
     public let updatedAt: Date?
 
-    /// Colonnes lues par l'app, dans l'ordre de la table.
-    public static let selectedColumns = "id,weight_kg,height_cm,age_years,sex,activity,goal,pace,updated_at"
+    /// Colonnes lues par l'app, dans l'ordre des `CodingKeys`.
+    public static let selectedColumns = "id,weight_kg,height_cm,age_years,sex,activity,goal,pace,food_preferences,updated_at"
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -34,6 +56,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         case activity
         case goal
         case pace
+        case foodPreferences = "food_preferences"
         case updatedAt = "updated_at"
     }
 
@@ -46,6 +69,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         activity: String,
         goal: String,
         pace: String,
+        foodPreferences: FoodPreferences? = nil,
         updatedAt: Date? = nil
     ) {
         self.id = id
@@ -56,7 +80,55 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         self.activity = activity
         self.goal = goal
         self.pace = pace
+        self.foodPreferences = FoodPreferencesColumn(foodPreferences)
         self.updatedAt = updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        weightKg = try container.decode(Double.self, forKey: .weightKg)
+        heightCm = try container.decode(Double.self, forKey: .heightCm)
+        ageYears = try container.decode(Int.self, forKey: .ageYears)
+        sex = try container.decode(String.self, forKey: .sex)
+        activity = try container.decode(String.self, forKey: .activity)
+        goal = try container.decode(String.self, forKey: .goal)
+        pace = try container.decode(String.self, forKey: .pace)
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+        foodPreferences = Self.decodeFood(from: container)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(weightKg, forKey: .weightKg)
+        try container.encode(heightCm, forKey: .heightCm)
+        try container.encode(ageYears, forKey: .ageYears)
+        try container.encode(sex, forKey: .sex)
+        try container.encode(activity, forKey: .activity)
+        try container.encode(goal, forKey: .goal)
+        try container.encode(pace, forKey: .pace)
+        if let preferences = foodPreferences.preferences {
+            try container.encode(preferences, forKey: .foodPreferences)
+        } else {
+            try container.encode([String: String](), forKey: .foodPreferences)
+        }
+        try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
+    }
+
+    /// Colonne absente ou `{}` : pas de préférences. Objet invalide : `.invalid`, sans faire échouer
+    /// la lecture de toute la ligne (l'erreur sort dans `toUserProfile()`).
+    private static func decodeFood(from container: KeyedDecodingContainer<CodingKeys>) -> FoodPreferencesColumn {
+        guard container.contains(.foodPreferences),
+              (try? container.decodeNil(forKey: .foodPreferences)) == false else { return .empty }
+        guard let object = try? container.nestedContainer(keyedBy: AnyCodingKey.self, forKey: .foodPreferences) else {
+            return .invalid
+        }
+        if object.allKeys.isEmpty { return .empty }
+        guard let preferences = try? container.decode(FoodPreferences.self, forKey: .foodPreferences) else {
+            return .invalid
+        }
+        return .value(preferences)
     }
 
     /// Ligne à envoyer pour ce profil. Poids arrondi à 2 décimales et taille à 1, comme les colonnes
@@ -71,11 +143,13 @@ public struct ProfileRow: Codable, Equatable, Sendable {
             activity: profile.body.activity.rawValue,
             goal: profile.goal.rawValue,
             pace: profile.pace.rawValue,
+            foodPreferences: profile.food,
             updatedAt: updatedAt
         )
     }
 
-    /// Profil de l'app. Repasse par `BodyProfile` : une ligne hors bornes ne contourne pas les garde-fous.
+    /// Profil de l'app. Repasse par `BodyProfile` et `FoodPreferences` : une ligne hors bornes ne contourne
+    /// pas les garde-fous.
     public func toUserProfile() throws -> UserProfile {
         guard let sex = Sex(rawValue: sex) else {
             throw ProfileRowError.unknownValue(column: "sex", value: self.sex)
@@ -96,10 +170,18 @@ public struct ProfileRow: Codable, Equatable, Sendable {
             sex: sex,
             activity: activity
         )
-        return UserProfile(body: body, goal: goal, pace: pace)
+        let food: FoodPreferences?
+        switch foodPreferences {
+        case .empty: food = nil
+        case let .value(preferences): food = preferences
+        case .invalid: throw ProfileRowError.invalidFoodPreferences
+        }
+        return UserProfile(body: body, goal: goal, pace: pace, food: food)
     }
 
     /// Colonnes modifiables par `UPDATE` (le droit SQL exclut `id` et les horodatages).
+    /// `food_preferences` n'est envoyée que si elle est remplie : un profil sans préférences n'efface
+    /// pas celles déjà enregistrées sur le serveur.
     public var updatePayload: ProfileUpdatePayload {
         ProfileUpdatePayload(
             weightKg: weightKg,
@@ -108,7 +190,8 @@ public struct ProfileRow: Codable, Equatable, Sendable {
             sex: sex,
             activity: activity,
             goal: goal,
-            pace: pace
+            pace: pace,
+            foodPreferences: foodPreferences.preferences
         )
     }
 
@@ -133,6 +216,8 @@ public struct ProfileUpdatePayload: Encodable, Equatable, Sendable {
     public let activity: String
     public let goal: String
     public let pace: String
+    /// `nil` : la colonne n'est pas envoyée (encodage synthétisé avec `encodeIfPresent`).
+    public let foodPreferences: FoodPreferences?
 
     enum CodingKeys: String, CodingKey {
         case weightKg = "weight_kg"
@@ -142,6 +227,7 @@ public struct ProfileUpdatePayload: Encodable, Equatable, Sendable {
         case activity
         case goal
         case pace
+        case foodPreferences = "food_preferences"
     }
 }
 
@@ -159,6 +245,7 @@ public struct ProfileInsertPayload: Encodable, Equatable, Sendable {
         case activity
         case goal
         case pace
+        case foodPreferences = "food_preferences"
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -171,5 +258,22 @@ public struct ProfileInsertPayload: Encodable, Equatable, Sendable {
         try container.encode(fields.activity, forKey: .activity)
         try container.encode(fields.goal, forKey: .goal)
         try container.encode(fields.pace, forKey: .pace)
+        try container.encodeIfPresent(fields.foodPreferences, forKey: .foodPreferences)
+    }
+}
+
+/// Clé quelconque, pour lister les clés d'un objet JSON.
+struct AnyCodingKey: CodingKey {
+    let stringValue: String
+    let intValue: Int?
+
+    init?(stringValue: String) {
+        self.stringValue = stringValue
+        self.intValue = nil
+    }
+
+    init?(intValue: Int) {
+        self.stringValue = String(intValue)
+        self.intValue = intValue
     }
 }

@@ -66,3 +66,54 @@ extension Pace {
         }
     }
 }
+
+extension Diet {
+    var label: String {
+        switch self {
+        case .omnivore: return "Omnivore"
+        case .vegetarian: return "Végétarien"
+        case .vegan: return "Vegan"
+        case .pescatarian: return "Pesco-végétarien"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .omnivore: return "Tu manges de tout"
+        case .vegetarian: return "Ni viande ni poisson"
+        case .vegan: return "Aucun produit d'origine animale"
+        case .pescatarian: return "Poisson oui, viande non"
+        }
+    }
+}
+
+extension Allergen {
+    var label: String {
+        switch self {
+        case .gluten: return "Gluten"
+        case .crustaceans: return "Crustacés"
+        case .eggs: return "Œufs"
+        case .fish: return "Poissons"
+        case .peanuts: return "Arachides"
+        case .soy: return "Soja"
+        case .milk: return "Lait"
+        case .nuts: return "Fruits à coque"
+        case .celery: return "Céleri"
+        case .mustard: return "Moutarde"
+        case .sesame: return "Sésame"
+        case .sulphites: return "Sulfites"
+        case .lupin: return "Lupin"
+        case .molluscs: return "Mollusques"
+        }
+    }
+}
+
+extension Budget {
+    var label: String {
+        switch self {
+        case .tight: return "Serré"
+        case .normal: return "Normal"
+        case .generous: return "Large"
+        }
+    }
+}
