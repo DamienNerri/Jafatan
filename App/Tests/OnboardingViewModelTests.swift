@@ -5,8 +5,24 @@ import JafatanCore
 @MainActor
 final class OnboardingViewModelTests: XCTestCase {
 
-    private func filledViewModel(store: ProfileStore = InMemoryProfileStore()) -> OnboardingViewModel {
-        let viewModel = OnboardingViewModel(store: store)
+    /// Enregistre les profils reçus du questionnaire ; peut simuler un échec.
+    private final class SaveRecorder {
+        struct SaveError: Error {}
+        var saved: [UserProfile] = []
+        var fail = false
+
+        func save(_ profile: UserProfile) throws {
+            if fail { throw SaveError() }
+            saved.append(profile)
+        }
+    }
+
+    private func filledViewModel(recorder: SaveRecorder = SaveRecorder()) -> OnboardingViewModel {
+        filledViewModel(save: recorder.save)
+    }
+
+    private func filledViewModel(save: @escaping (UserProfile) throws -> Void) -> OnboardingViewModel {
+        let viewModel = OnboardingViewModel(save: save)
         viewModel.sex = .male
         viewModel.ageText = "30"
         viewModel.weightText = "80"
@@ -18,7 +34,7 @@ final class OnboardingViewModelTests: XCTestCase {
     }
 
     func testStartsOnFirstStepWithoutError() {
-        let viewModel = OnboardingViewModel(store: InMemoryProfileStore())
+        let viewModel = OnboardingViewModel(save: { _ in })
         XCTAssertEqual(viewModel.step, .aboutYou)
         XCTAssertTrue(viewModel.isFirstStep)
         XCTAssertNil(viewModel.errorMessage)
@@ -26,14 +42,14 @@ final class OnboardingViewModelTests: XCTestCase {
     }
 
     func testNextIsBlockedWhenAnswerMissing() {
-        let viewModel = OnboardingViewModel(store: InMemoryProfileStore())
+        let viewModel = OnboardingViewModel(save: { _ in })
         viewModel.next()
         XCTAssertEqual(viewModel.step, .aboutYou)
         XCTAssertNotNil(viewModel.errorMessage)
     }
 
     func testRejectsMinorWithClearMessage() {
-        let viewModel = OnboardingViewModel(store: InMemoryProfileStore())
+        let viewModel = OnboardingViewModel(save: { _ in })
         viewModel.sex = .female
         viewModel.ageText = "16"
         viewModel.next()
@@ -60,7 +76,7 @@ final class OnboardingViewModelTests: XCTestCase {
     }
 
     func testFixingTheAnswerClearsErrorAndAdvances() {
-        let viewModel = OnboardingViewModel(store: InMemoryProfileStore())
+        let viewModel = OnboardingViewModel(save: { _ in })
         viewModel.next()
         XCTAssertNotNil(viewModel.errorMessage)
         viewModel.sex = .male
@@ -89,50 +105,52 @@ final class OnboardingViewModelTests: XCTestCase {
     }
 
     func testFinishSavesProfile() {
-        let store = InMemoryProfileStore()
-        let viewModel = filledViewModel(store: store)
+        let recorder = SaveRecorder()
+        let viewModel = filledViewModel(recorder: recorder)
         let saved = viewModel.finish()
         XCTAssertNotNil(saved)
-        XCTAssertEqual(store.stored, saved)
-        XCTAssertEqual(store.saveCount, 1)
+        XCTAssertEqual(recorder.saved, [saved].compactMap { $0 })
     }
 
     func testFinishReportsSaveFailure() {
-        let store = InMemoryProfileStore()
-        store.failOnSave = true
-        let viewModel = filledViewModel(store: store)
+        let recorder = SaveRecorder()
+        recorder.fail = true
+        let viewModel = filledViewModel(recorder: recorder)
         XCTAssertNil(viewModel.finish())
         XCTAssertEqual(viewModel.errorMessage, "Oups, impossible d'enregistrer ton profil. Réessaie !")
     }
 
     func testFinishRefusesIncompleteProfile() {
-        let store = InMemoryProfileStore()
-        let viewModel = filledViewModel(store: store)
+        let recorder = SaveRecorder()
+        let viewModel = filledViewModel(recorder: recorder)
         viewModel.pace = nil
         XCTAssertNil(viewModel.finish())
-        XCTAssertNil(store.stored)
+        XCTAssertTrue(recorder.saved.isEmpty)
         XCTAssertNotNil(viewModel.errorMessage)
+    }
+
+    func testFinishSucceedsWithoutNetwork() async throws {
+        let user = AuthUser(id: UUID())
+        let store = InMemoryProfileStore()
+        let remote = FakeRemoteProfileStore()
+        remote.isOffline = true
+        let root = RootViewModel(store: store, remote: remote, auth: FakeAuthService(storedUser: user))
+        await root.restoreSession()
+
+        let viewModel = filledViewModel(save: { try root.saveLocally($0) })
+        let saved = try XCTUnwrap(viewModel.finish())
+
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertEqual(store.stored?.profile, saved)
+        XCTAssertEqual(store.stored?.ownerId, user.id)
+        XCTAssertEqual(store.stored?.pendingUpload, true)
     }
 
     func testPrefillsFromExistingProfile() {
         let existing = Fixtures.profile(goal: .gainMass, pace: .slow)
-        let viewModel = OnboardingViewModel(store: InMemoryProfileStore(), existing: existing)
+        let viewModel = OnboardingViewModel(save: { _ in }, existing: existing)
         XCTAssertEqual(viewModel.ageText, "30")
         XCTAssertEqual(viewModel.weightText, "80")
         XCTAssertEqual(viewModel.profile, existing)
-    }
-
-    func testProfileSurvivesRestartWithFileStore() throws {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("JafatanTests-\(UUID().uuidString)/profile.json")
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-
-        let viewModel = filledViewModel(store: FileProfileStore(fileURL: url))
-        let saved = try XCTUnwrap(viewModel.finish())
-
-        // Nouveau lancement : un nouveau RootViewModel relit le fichier.
-        let root = RootViewModel(store: FileProfileStore(fileURL: url), auth: FakeAuthService())
-        root.load()
-        XCTAssertEqual(root.profile, saved)
     }
 }

@@ -2,12 +2,12 @@ import SwiftUI
 
 @main
 struct JafatanApp: App {
-    /// Créé une seule fois ; `nil` si `Config/Secrets.xcconfig` n'est pas rempli.
-    private let auth: AuthService? = SupabaseAuthService.makeDefault()
+    /// Créés une seule fois ; `nil` si `Config/Secrets.xcconfig` n'est pas rempli.
+    private let services: SupabaseServices? = SupabaseServices.makeDefault()
 
     var body: some Scene {
         WindowGroup {
-            RootView(auth: auth)
+            RootView(remote: services?.profiles, auth: services?.auth)
         }
     }
 }
