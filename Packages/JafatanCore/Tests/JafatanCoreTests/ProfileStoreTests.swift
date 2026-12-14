@@ -176,6 +176,59 @@ final class ProfileStoreTests: XCTestCase {
         }
     }
 
+    func testSportPreferencesSurviveRestart() throws {
+        let sport = try SportPreferences(
+            level: .advanced,
+            sessionsPerWeek: 5,
+            sessionMinutes: 60,
+            equipment: [.fullGym],
+            dislikedExercises: ["burpees"],
+            fixedActivities: [try FixedActivity(weekday: .saturday, name: "Foot", minutes: 90)],
+            injuries: "Genou"
+        )
+        var cached = try sampleCached(pending: true)
+        cached.profile = cached.profile.with(sport: sport)
+        try makeStore().save(cached)
+        XCTAssertEqual(try makeStore().load()?.profile.sport, sport)
+    }
+
+    func testCacheWrittenBeforeSportPreferencesIsStillReadable() throws {
+        // Format écrit par JAF-15 : clé `food` mais pas de clé `sport`.
+        let store = makeStore()
+        try FileManager.default.createDirectory(
+            at: store.fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let json = """
+        {"ownerId":"11111111-2222-3333-4444-555555555555","pendingUpload":false,"updatedAt":0,
+         "profile":{"body":{"weightKg":72.5,"heightCm":178,"ageYears":34,"sex":"female","activity":"light"},
+                    "goal":"gainMass","pace":"slow",
+                    "food":{"diet":"omnivore","max_cooking_minutes":30,"budget":"normal","batch_cooking":false,"meals_per_day":3}}}
+        """
+        try Data(json.utf8).write(to: store.fileURL)
+        let loaded = try XCTUnwrap(try store.load())
+        XCTAssertNotNil(loaded.profile.food)
+        XCTAssertNil(loaded.profile.sport)
+    }
+
+    func testLoadRejectsOutOfRangeSportPreferencesInFile() throws {
+        let store = makeStore()
+        try FileManager.default.createDirectory(
+            at: store.fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let json = """
+        {"ownerId":null,"pendingUpload":true,"updatedAt":0,
+         "profile":{"body":{"weightKg":72.5,"heightCm":178,"ageYears":34,"sex":"female","activity":"light"},
+                    "goal":"gainMass","pace":"slow",
+                    "sport":{"level":"beginner","sessions_per_week":0,"session_minutes":45,"equipment":["bodyweight"]}}}
+        """
+        try Data(json.utf8).write(to: store.fileURL)
+        XCTAssertThrowsError(try store.load()) { error in
+            XCTAssertEqual(error as? SportPreferencesError, .sessionsPerWeekOutOfRange)
+        }
+    }
+
     func testUserProfileTargetsMatchCalculator() throws {
         let profile = try sampleProfile()
         XCTAssertEqual(

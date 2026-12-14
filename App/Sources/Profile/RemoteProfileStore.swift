@@ -21,7 +21,7 @@ enum RemoteProfileStoreError: Error, Equatable {
 ///
 /// Pas d'upsert PostgREST : le droit `UPDATE` exclut la colonne `id`, donc `ON CONFLICT DO UPDATE`
 /// serait refusé. On met à jour les colonnes métier, puis on insère si aucune ligne n'existait.
-/// `food_preferences` est envoyée seulement si elle est remplie ; `sport_preferences` ne l'est jamais.
+/// `food_preferences` et `sport_preferences` sont envoyées seulement si elles sont remplies.
 final class SupabaseRemoteProfileStore: RemoteProfileStore {
     private let client: SupabaseClient
 

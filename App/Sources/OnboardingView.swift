@@ -133,6 +133,14 @@ struct OnboardingView: View {
             Text("On adapte les recettes à ton temps et à ton budget.")
                 .foregroundStyle(Color.jafTextSecondary)
             FoodCookingSection(viewModel: viewModel.food)
+        case .sportLevel:
+            Text("Pour un programme à ta mesure, ni trop facile ni trop dur.")
+                .foregroundStyle(Color.jafTextSecondary)
+            SportLevelSection(viewModel: viewModel.sport)
+        case .sportWeek:
+            Text("Ton matériel et ton agenda : on s'adapte à ta vraie vie.")
+                .foregroundStyle(Color.jafTextSecondary)
+            SportWeekSection(viewModel: viewModel.sport)
         case .summary:
             if let targets = viewModel.targets {
                 Text("Voilà ton plan de route. On y va ensemble 💪")
