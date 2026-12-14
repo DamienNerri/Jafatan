@@ -120,6 +120,95 @@ final class ProfileRowTests: XCTestCase {
         XCTAssertEqual(columns, ProfileRow.CodingKeys.allRawValues)
     }
 
+    // MARK: - Préférences alimentaires
+
+    private func food(meals: Int = 4) throws -> FoodPreferences {
+        try FoodPreferences(
+            diet: .vegetarian,
+            refusedFoods: ["olives"],
+            allergens: [.peanuts],
+            otherIntolerances: "",
+            maxCookingMinutes: 25,
+            budget: .tight,
+            batchCooking: true,
+            mealsPerDay: meals
+        )
+    }
+
+    private func decodeRow(food: String) throws -> ProfileRow {
+        let json = """
+        {"id":"11111111-2222-3333-4444-555555555555","weight_kg":80,"height_cm":180,"age_years":30,
+         "sex":"male","activity":"moderate","goal":"loseWeight","pace":"slow",
+         "food_preferences":\(food),"updated_at":"2026-12-14T01:38:31Z"}
+        """
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try decoder.decode(ProfileRow.self, from: Data(json.utf8))
+    }
+
+    func testEmptyFoodPreferencesObjectMeansNotFilledYet() throws {
+        let row = try decodeRow(food: "{}")
+        XCTAssertEqual(row.foodPreferences, .empty)
+        XCTAssertNil(try row.toUserProfile().food)
+    }
+
+    func testFoodPreferencesObjectIsDecoded() throws {
+        let row = try decodeRow(food: """
+        {"diet":"vegetarian","refused_foods":["olives"],"allergens":["peanuts"],"other_intolerances":"",
+         "max_cooking_minutes":25,"budget":"tight","batch_cooking":true,"meals_per_day":4}
+        """)
+        XCTAssertEqual(try row.toUserProfile().food, try food())
+    }
+
+    func testOutOfRangeFoodPreferencesThrowInsteadOfBypassingBounds() throws {
+        let row = try decodeRow(food: """
+        {"diet":"omnivore","max_cooking_minutes":30,"budget":"normal","batch_cooking":false,"meals_per_day":9}
+        """)
+        XCTAssertEqual(row.foodPreferences, .invalid)
+        XCTAssertThrowsError(try row.toUserProfile()) { error in
+            XCTAssertEqual(error as? ProfileRowError, .invalidFoodPreferences)
+        }
+    }
+
+    func testMissingFoodPreferencesColumnIsReadAsEmpty() throws {
+        let json = """
+        {"id":"11111111-2222-3333-4444-555555555555","weight_kg":80,"height_cm":180,"age_years":30,
+         "sex":"male","activity":"moderate","goal":"loseWeight","pace":"slow"}
+        """
+        let row = try JSONDecoder().decode(ProfileRow.self, from: Data(json.utf8))
+        XCTAssertEqual(row.foodPreferences, .empty)
+        XCTAssertNil(try row.toUserProfile().food)
+    }
+
+    func testProfileWithFoodRoundTripsThroughRow() throws {
+        let original = try profile().with(food: try food())
+        let row = ProfileRow(profile: original, userId: userId)
+        XCTAssertEqual(row.foodPreferences, .value(try food()))
+        XCTAssertEqual(try row.toUserProfile(), original)
+
+        // Encodage puis décodage de la ligne complète, comme une réponse du serveur.
+        let decoded = try JSONDecoder().decode(ProfileRow.self, from: try JSONEncoder().encode(row))
+        XCTAssertEqual(decoded, row)
+    }
+
+    func testPayloadsContainFoodPreferencesWhenFilled() throws {
+        let row = ProfileRow(profile: try profile().with(food: try food()), userId: userId)
+        let update = try keys(of: row.updatePayload)
+        XCTAssertEqual(update, ["activity", "age_years", "food_preferences", "goal", "height_cm", "pace", "sex", "weight_kg"])
+        let insert = try keys(of: row.insertPayload)
+        XCTAssertEqual(insert, ["activity", "age_years", "food_preferences", "goal", "height_cm", "id", "pace", "sex", "weight_kg"])
+
+        let data = try JSONEncoder().encode(row.updatePayload)
+        let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let sent = try XCTUnwrap(object["food_preferences"] as? [String: Any])
+        XCTAssertEqual(sent["meals_per_day"] as? Int, 4)
+        XCTAssertEqual(sent["diet"] as? String, "vegetarian")
+        // Données destinées à l'IA : jamais d'identité.
+        for forbidden in ["name", "email", "id"] {
+            XCTAssertNil(sent[forbidden], forbidden)
+        }
+    }
+
     private func keys<T: Encodable>(of value: T) throws -> [String] {
         let data = try JSONEncoder().encode(value)
         let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -129,7 +218,7 @@ final class ProfileRowTests: XCTestCase {
 
 private extension ProfileRow.CodingKeys {
     static var allRawValues: [String] {
-        let keys: [ProfileRow.CodingKeys] = [.id, .weightKg, .heightCm, .ageYears, .sex, .activity, .goal, .pace, .updatedAt]
+        let keys: [ProfileRow.CodingKeys] = [.id, .weightKg, .heightCm, .ageYears, .sex, .activity, .goal, .pace, .foodPreferences, .updatedAt]
         return keys.map { $0.rawValue }
     }
 }

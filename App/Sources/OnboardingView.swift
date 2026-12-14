@@ -26,9 +26,7 @@ struct OnboardingView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     stepContent
                     if let error = viewModel.errorMessage {
-                        Label(error, systemImage: "exclamationmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(Color.jafAlert)
+                        ErrorLabel(message: error)
                     }
                 }
             }
@@ -127,6 +125,14 @@ struct OnboardingView: View {
                     viewModel.pace = pace
                 }
             }
+        case .foodDiet:
+            Text("Pour des menus qui te ressemblent, sans mauvaise surprise.")
+                .foregroundStyle(Color.jafTextSecondary)
+            FoodDietSection(viewModel: viewModel.food)
+        case .foodCooking:
+            Text("On adapte les recettes à ton temps et à ton budget.")
+                .foregroundStyle(Color.jafTextSecondary)
+            FoodCookingSection(viewModel: viewModel.food)
         case .summary:
             if let targets = viewModel.targets {
                 Text("Voilà ton plan de route. On y va ensemble 💪")

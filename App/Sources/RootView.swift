@@ -14,6 +14,7 @@ final class RootViewModel: ObservableObject {
 
     enum ProfileError: Error {
         case notSignedIn
+        case noProfile
     }
 
     @Published private(set) var authState: AuthState = .loading
@@ -21,6 +22,7 @@ final class RootViewModel: ObservableObject {
     /// `true` pendant la lecture du profil sur le serveur quand rien n'est en cache.
     @Published private(set) var isLoadingProfile = false
     @Published var isEditingProfile = false
+    @Published var isEditingFood = false
 
     let repository: ProfileRepository
     /// `nil` quand la configuration Supabase est absente.
@@ -71,6 +73,21 @@ final class RootViewModel: ObservableObject {
         try repository.saveLocally(profile, userId: user.id)
     }
 
+    /// Enregistre les préférences alimentaires dans le profil courant, sur l'iPhone (sans réseau).
+    /// La synchro existante les envoie ensuite au serveur.
+    func saveFoodLocally(_ food: FoodPreferences) throws {
+        guard let current = profile else { throw ProfileError.noProfile }
+        let updated = current.with(food: food)
+        try saveLocally(updated)
+        profile = updated
+    }
+
+    /// L'écran des préférences a enregistré : on le ferme puis on envoie au serveur.
+    func didSaveFood() async {
+        isEditingFood = false
+        await flushPending()
+    }
+
     /// Le questionnaire a enregistré le profil : on l'affiche puis on l'envoie au serveur.
     func didSave(_ profile: UserProfile) async {
         self.profile = profile
@@ -91,6 +108,7 @@ final class RootViewModel: ObservableObject {
     func signOut() async {
         try? await auth?.signOut()
         isEditingProfile = false
+        isEditingFood = false
         profile = nil
         isLoadingProfile = false
         authState = auth == nil ? .missingConfig : .signedOut
@@ -138,8 +156,17 @@ struct RootView: View {
             HomeScreen(
                 profile: profile,
                 onEditProfile: { viewModel.isEditingProfile = true },
+                onEditFood: { viewModel.isEditingFood = true },
                 onSignOut: { Task { await viewModel.signOut() } }
             )
+            .sheet(isPresented: $viewModel.isEditingFood) {
+                FoodPreferencesView(
+                    existing: profile.food,
+                    save: { try viewModel.saveFoodLocally($0) },
+                    onCancel: { viewModel.isEditingFood = false },
+                    onSaved: { _ in Task { await viewModel.didSaveFood() } }
+                )
+            }
             .fullScreenCover(isPresented: $viewModel.isEditingProfile) {
                 OnboardingView(
                     save: { try viewModel.saveLocally($0) },
@@ -172,18 +199,25 @@ private struct LoadingView: View {
 private struct HomeScreen: View {
     let profile: UserProfile
     let onEditProfile: () -> Void
+    let onEditFood: () -> Void
     let onSignOut: () -> Void
     @StateObject private var viewModel: HomeViewModel
 
-    init(profile: UserProfile, onEditProfile: @escaping () -> Void, onSignOut: @escaping () -> Void) {
+    init(
+        profile: UserProfile,
+        onEditProfile: @escaping () -> Void,
+        onEditFood: @escaping () -> Void,
+        onSignOut: @escaping () -> Void
+    ) {
         self.profile = profile
         self.onEditProfile = onEditProfile
+        self.onEditFood = onEditFood
         self.onSignOut = onSignOut
         _viewModel = StateObject(wrappedValue: HomeViewModel(profile: profile))
     }
 
     var body: some View {
-        HomeView(viewModel: viewModel, onEditProfile: onEditProfile, onSignOut: onSignOut)
+        HomeView(viewModel: viewModel, onEditProfile: onEditProfile, onEditFood: onEditFood, onSignOut: onSignOut)
             .onChange(of: profile) { _, newValue in
                 viewModel.update(newValue)
             }

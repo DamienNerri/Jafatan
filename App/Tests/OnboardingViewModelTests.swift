@@ -95,7 +95,62 @@ final class OnboardingViewModelTests: XCTestCase {
         XCTAssertTrue(viewModel.isLastStep)
         XCTAssertEqual(viewModel.progress, 1, accuracy: 0.0001)
         viewModel.back()
+        XCTAssertEqual(viewModel.step, .foodCooking)
+        viewModel.back()
+        XCTAssertEqual(viewModel.step, .foodDiet)
+        viewModel.back()
         XCTAssertEqual(viewModel.step, .pace)
+    }
+
+    func testFoodStepsComeBeforeSummary() {
+        let steps = OnboardingViewModel.Step.allCases
+        XCTAssertEqual(Array(steps.suffix(3)), [.foodDiet, .foodCooking, .summary])
+    }
+
+    func testFoodStepsHaveValidDefaults() {
+        let viewModel = filledViewModel()
+        XCTAssertNil(viewModel.validationError(for: .foodDiet))
+        XCTAssertNil(viewModel.validationError(for: .foodCooking))
+        XCTAssertEqual(viewModel.profile?.food?.diet, .omnivore)
+        XCTAssertEqual(viewModel.profile?.food?.mealsPerDay, 3)
+        XCTAssertEqual(viewModel.profile?.food?.maxCookingMinutes, 30)
+        XCTAssertEqual(viewModel.profile?.food?.budget, .normal)
+        XCTAssertEqual(viewModel.profile?.food?.batchCooking, false)
+    }
+
+    func testAbsurdCookingValuesBlockTheStepWithClearMessage() {
+        let viewModel = filledViewModel()
+        viewModel.food.mealsPerDay = 0
+        XCTAssertEqual(viewModel.validationError(for: .foodCooking), "Choisis entre 3 et 5 repas par jour.")
+        XCTAssertNil(viewModel.validationError(for: .foodDiet))
+        XCTAssertNil(viewModel.profile)
+
+        viewModel.food.mealsPerDay = 3
+        viewModel.food.maxCookingMinutes = -10
+        XCTAssertEqual(
+            viewModel.validationError(for: .foodCooking),
+            "Ton temps de cuisine doit être entre 1 et 240 minutes par repas."
+        )
+    }
+
+    func testFinishSavesFoodPreferences() throws {
+        let recorder = SaveRecorder()
+        let viewModel = filledViewModel(recorder: recorder)
+        viewModel.food.diet = .vegan
+        viewModel.food.toggle(.sesame)
+        viewModel.food.newRefusedFood = "Olives"
+        viewModel.food.addRefusedFood()
+        viewModel.food.mealsPerDay = 5
+        viewModel.food.batchCooking = true
+
+        let saved = try XCTUnwrap(viewModel.finish())
+        let food = try XCTUnwrap(saved.food)
+        XCTAssertEqual(food.diet, .vegan)
+        XCTAssertEqual(food.allergens, [.sesame])
+        XCTAssertEqual(food.refusedFoods, ["Olives"])
+        XCTAssertEqual(food.mealsPerDay, 5)
+        XCTAssertTrue(food.batchCooking)
+        XCTAssertEqual(recorder.saved, [saved])
     }
 
     func testSummaryTargetsMatchJafatanCore() throws {
@@ -147,10 +202,11 @@ final class OnboardingViewModelTests: XCTestCase {
     }
 
     func testPrefillsFromExistingProfile() {
-        let existing = Fixtures.profile(goal: .gainMass, pace: .slow)
+        let existing = Fixtures.profile(goal: .gainMass, pace: .slow, food: Fixtures.food())
         let viewModel = OnboardingViewModel(save: { _ in }, existing: existing)
         XCTAssertEqual(viewModel.ageText, "30")
         XCTAssertEqual(viewModel.weightText, "80")
+        XCTAssertEqual(viewModel.food.diet, .vegetarian)
         XCTAssertEqual(viewModel.profile, existing)
     }
 }

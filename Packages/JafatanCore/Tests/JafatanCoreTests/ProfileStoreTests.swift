@@ -123,6 +123,59 @@ final class ProfileStoreTests: XCTestCase {
         }
     }
 
+    func testFoodPreferencesSurviveRestart() throws {
+        let food = try FoodPreferences(
+            diet: .vegan,
+            refusedFoods: ["champignons"],
+            allergens: [.nuts, .soy],
+            otherIntolerances: "Fructose",
+            maxCookingMinutes: 20,
+            budget: .tight,
+            batchCooking: true,
+            mealsPerDay: 5
+        )
+        var cached = try sampleCached(pending: true)
+        cached.profile = cached.profile.with(food: food)
+        try makeStore().save(cached)
+        XCTAssertEqual(try makeStore().load()?.profile.food, food)
+    }
+
+    func testCacheWrittenBeforeFoodPreferencesIsStillReadable() throws {
+        // Format écrit par JAF-12 : pas de clé `food` dans le profil.
+        let store = makeStore()
+        try FileManager.default.createDirectory(
+            at: store.fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let json = """
+        {"ownerId":"11111111-2222-3333-4444-555555555555","pendingUpload":false,"updatedAt":0,
+         "profile":{"body":{"weightKg":72.5,"heightCm":178,"ageYears":34,"sex":"female","activity":"light"},
+                    "goal":"gainMass","pace":"slow"}}
+        """
+        try Data(json.utf8).write(to: store.fileURL)
+        let loaded = try XCTUnwrap(try store.load())
+        XCTAssertEqual(loaded.profile, try sampleProfile())
+        XCTAssertNil(loaded.profile.food)
+    }
+
+    func testLoadRejectsOutOfRangeFoodPreferencesInFile() throws {
+        let store = makeStore()
+        try FileManager.default.createDirectory(
+            at: store.fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let json = """
+        {"ownerId":null,"pendingUpload":true,"updatedAt":0,
+         "profile":{"body":{"weightKg":72.5,"heightCm":178,"ageYears":34,"sex":"female","activity":"light"},
+                    "goal":"gainMass","pace":"slow",
+                    "food":{"diet":"omnivore","max_cooking_minutes":-5,"budget":"normal","batch_cooking":false,"meals_per_day":3}}}
+        """
+        try Data(json.utf8).write(to: store.fileURL)
+        XCTAssertThrowsError(try store.load()) { error in
+            XCTAssertEqual(error as? FoodPreferencesError, .cookingTimeOutOfRange)
+        }
+    }
+
     func testUserProfileTargetsMatchCalculator() throws {
         let profile = try sampleProfile()
         XCTAssertEqual(
