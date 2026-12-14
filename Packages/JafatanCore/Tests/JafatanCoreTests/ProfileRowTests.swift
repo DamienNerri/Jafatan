@@ -129,6 +129,7 @@ final class ProfileRowTests: XCTestCase {
 
 private extension ProfileRow.CodingKeys {
     static var allRawValues: [String] {
-        [.id, .weightKg, .heightCm, .ageYears, .sex, .activity, .goal, .pace, .updatedAt].map(\.rawValue)
+        let keys: [ProfileRow.CodingKeys] = [.id, .weightKg, .heightCm, .ageYears, .sex, .activity, .goal, .pace, .updatedAt]
+        return keys.map { $0.rawValue }
     }
 }
