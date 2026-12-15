@@ -51,6 +51,22 @@ final class SupabaseAuthService: AuthService {
         }
     }
 
+    func currentEmail() async -> String? {
+        client.auth.currentSession?.user.email
+    }
+
+    func deleteAccount() async throws {
+        do {
+            // Le jeton de la session est joint par le SDK ; le serveur ne supprime que son titulaire.
+            // Sans méthode précisée, le SDK envoie un POST.
+            try await client.functions.invoke("delete-account")
+        } catch {
+            throw Self.isNetworkError(error) ? AuthServiceError.network : AuthServiceError.deleteFailed
+        }
+        // Le compte n'existe plus : on ferme seulement la session locale (Keychain).
+        try? await client.auth.signOut(scope: .local)
+    }
+
     // MARK: - Erreurs
 
     private static func isNetworkError(_ error: Error) -> Bool {

@@ -62,10 +62,9 @@ final class HomeViewModel: ObservableObject {
 
 struct HomeView: View {
     @ObservedObject var viewModel: HomeViewModel
-    let onEditProfile: () -> Void
     let onEditFood: () -> Void
     let onEditSport: () -> Void
-    let onSignOut: () -> Void
+    let onOpenSettings: () -> Void
 
     var body: some View {
         ScrollView {
@@ -89,22 +88,24 @@ struct HomeView: View {
                     summary: viewModel.sportSummary,
                     action: onEditSport
                 )
-                Button(action: onEditProfile) {
-                    Label("Modifier mon profil", systemImage: "person.crop.circle")
+                Button(action: onOpenSettings) {
+                    Label("Réglages", systemImage: "gearshape")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
-                Button(action: onSignOut) {
-                    Label("Se déconnecter", systemImage: "rectangle.portrait.and.arrow.right")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderless)
-                .foregroundStyle(Color.jafTextSecondary)
             }
             .padding()
         }
         .background(Color.jafBackground.ignoresSafeArea())
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onOpenSettings) {
+                    Image(systemName: "gearshape")
+                }
+                .accessibilityLabel("Réglages")
+            }
+        }
     }
 }
 

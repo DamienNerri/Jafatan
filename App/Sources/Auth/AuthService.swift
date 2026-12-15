@@ -10,6 +10,7 @@ enum AuthServiceError: Error, Equatable {
     case invalidCode
     case network
     case rateLimited
+    case deleteFailed
     case unknown
 
     /// Message affiché à l'utilisateur (français, tutoiement).
@@ -21,6 +22,8 @@ enum AuthServiceError: Error, Equatable {
             return "Pas de connexion internet. Vérifie ton réseau et réessaie."
         case .rateLimited:
             return "Trop de demandes d'un coup. Patiente quelques minutes avant de redemander un code."
+        case .deleteFailed:
+            return "La suppression n'a pas abouti. Tes données sont intactes : réessaie dans un instant."
         case .unknown:
             return "Oups, quelque chose s'est mal passé. Réessaie dans un instant."
         }
@@ -38,4 +41,9 @@ protocol AuthService: AnyObject {
     func verify(email: String, code: String) async throws -> AuthUser
     /// Ferme la session.
     func signOut() async throws
+    /// E-mail du compte connecté, pour l'affichage dans les Réglages seulement (jamais stocké ni envoyé).
+    func currentEmail() async -> String?
+    /// Supprime le compte et toutes ses données sur le serveur (fonction `delete-account`),
+    /// puis ferme la session locale. Lève une erreur si le serveur n'a pas confirmé la suppression.
+    func deleteAccount() async throws
 }
