@@ -1,8 +1,18 @@
 # Supabase (backend Jafatan)
 
 - `config.jsonc` : configuration de la stack locale (générée par `supabase init`, CLI 3.6.0). Aucun secret : les valeurs sensibles passent par `env(...)`.
-- `migrations/` : schéma SQL versionné. Première migration : tables `profiles` et `weigh_ins`, RLS activée (chacun ne voit que ses lignes, `anon` n'a aucun accès).
+- `migrations/` : schéma SQL versionné. Première migration : tables `profiles` et `weigh_ins`, RLS activée (chacun ne voit que ses lignes, `anon` n'a aucun accès). Puis table `foods` (voir « Données Ciqual »).
 - `tests/database/` : tests pgTAP, lancés par `supabase test db`.
+
+## Données Ciqual (table `foods`, JAF-9)
+
+- Table `foods` : un aliment par ligne (`id` = `alim_code` Ciqual), rayon de magasin (`aisle`, rawValue de `StoreAisle`), kcal, protéines, glucides et lipides pour 100 g, poids d'une pièce (`unit_weight_g`) et densité (`density_g_per_ml`) facultatifs.
+- Accès : lecture seule pour les utilisateurs connectés (RLS), aucun accès pour `anon`, aucune écriture via l'API.
+- Source : table de composition nutritionnelle **Ciqual** de l'ANSES (https://ciqual.anses.fr), **licence ouverte Etalab 2.0** : redistribution autorisée avec mention de la source. La version et la date du fichier utilisé seront indiquées ici avec la migration de données.
+- Règles d'import : valeurs **recopiées du fichier officiel**, jamais estimées ni générées par une IA ; « traces » ou « < x » → 0 ; valeur absente → aliment écarté.
+- Poids unitaires et densités ne sont pas des données Ciqual : chaque valeur ajoutée doit être listée ici avec sa source.
+- Les calculs (conversion d'unités, valeurs d'une recette et d'une portion) sont faits dans `JafatanCore` (`RecipeNutritionCalculator`), jamais par l'IA.
+- **État** : la structure et la RLS sont en place ; les lignes Ciqual ne sont pas encore importées (fichier officiel inaccessible depuis l'environnement des agents).
 
 ## En local (Docker requis)
 
