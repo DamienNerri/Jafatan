@@ -25,6 +25,32 @@ jobs:
         working-directory: Packages/JafatanCore
         run: swift test --parallel
 
+  deno:
+    name: Fonctions serveur (deno test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: supabase/functions
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Installer Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.1.4
+
+      - name: Format
+        run: deno fmt --check
+
+      - name: Lint
+        run: deno lint
+
+      # Aucune permission accordée : ni réseau, ni variable d'environnement.
+      # Les fournisseurs IA sont simulés, aucune clé n'est nécessaire.
+      - name: Tests
+        run: deno test --no-prompt
+
   supabase:
     name: Supabase (migrations + tests RLS)
     runs-on: ubuntu-latest
