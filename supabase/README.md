@@ -12,7 +12,30 @@ supabase test db
 supabase stop --no-backup
 ```
 
-La CI (job `supabase`) fait exactement la même chose. Aucun déploiement automatique pour l'instant.
+La CI (job `supabase`) fait exactement la même chose.
+
+## Déploiement automatique (`.github/workflows/deploy-supabase.yml`)
+
+- Déclenché à chaque push sur `main` qui touche `supabase/**` (ou le workflow lui-même), et à la demande via « Run workflow » (onglet Actions > Déploiement Supabase). **Jamais sur les pull requests.**
+- Étapes : vérification des secrets, refus des migrations destructives, `supabase link`, `supabase db push`, puis `supabase functions deploy` s'il existe au moins un dossier de fonction (les dossiers commençant par `_`, comme `_shared`, sont du code partagé et ne sont pas déployés).
+- Garde anti-destructif (`scripts/check-destructive-migrations.sh`, testée à chaque PR par `scripts/test-check-destructive-migrations.sh` dans le job `supabase`) : le job échoue avant de toucher à la base si une instruction d'un fichier de `migrations/` est :
+  - `DROP TABLE`, `DROP SCHEMA`, `DROP DATABASE`, `DROP VIEW`, `DROP MATERIALIZED VIEW`, `DROP FUNCTION` ou `TRUNCATE` ;
+  - `ALTER TABLE … DROP …` (suppression de colonne, avec ou sans le mot `COLUMN`) ;
+  - `DELETE FROM …` sans `WHERE` ;
+  - `DROP POLICY "p"` sans `CREATE POLICY "p"` dans le même fichier (la RLS ne doit pas s'affaiblir en silence).
+
+  Autorisé : `ALTER TABLE … DROP CONSTRAINT`, `… DROP DEFAULT`, `… DROP NOT NULL`, `DROP INDEX`, `DROP TRIGGER`, `DELETE FROM … WHERE …`, `on delete cascade`. Les commentaires (`--` et `/* */`) sont ignorés et une instruction peut tenir sur plusieurs lignes. Limite : le découpage se fait sur `;`, sans analyser les chaînes ni les corps de fonction `$$ … $$`.
+- Un seul déploiement à la fois (les suivants attendent, aucun n'est annulé).
+
+Secrets GitHub (Settings > Secrets and variables > Actions), **jamais dans le dépôt** :
+
+| Secret | Rôle |
+| --- | --- |
+| `SUPABASE_ACCESS_TOKEN` | Jeton personnel Supabase, utilisé par la CLI (link, functions deploy) |
+| `SUPABASE_PROJECT_REF` | Identifiant du projet Supabase cible |
+| `SUPABASE_DB_PASSWORD` | Mot de passe de la base, utilisé par `db push` |
+
+Si un secret manque, le job échoue avec un message qui donne son nom (jamais sa valeur). `MISTRAL_API_KEY` et `GEMINI_API_KEY` sont des secrets **Supabase** (pas GitHub) : ce workflow ne les crée ni ne les modifie.
 
 ## Fonctions IA (`functions/_shared/ai/`)
 

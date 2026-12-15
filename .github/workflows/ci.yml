@@ -58,6 +58,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Tests de la garde anti-migrations destructrices
+        run: bash supabase/scripts/test-check-destructive-migrations.sh
+
       - name: Installer la CLI Supabase
         uses: supabase/setup-cli@v1
         with:

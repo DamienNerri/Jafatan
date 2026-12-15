@@ -1,0 +1,82 @@
+name: Déploiement Supabase
+
+# Déploie les migrations et les fonctions serveur sur le projet Supabase
+# à chaque push sur main touchant supabase/ (ou à la demande).
+# Jamais sur les pull requests : seul main est déployé.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/**"
+      - ".github/workflows/deploy-supabase.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-supabase
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Déployer sur Supabase
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # N'affiche jamais de valeur : seulement le nom du secret manquant.
+      - name: Vérifier les secrets
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: |
+          missing=0
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF SUPABASE_DB_PASSWORD; do
+            if [ -z "${!v}" ]; then
+              echo "::error::Secret GitHub $v manquant (Settings > Secrets and variables > Actions)"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+          echo "Les 3 secrets Supabase sont présents."
+
+      # Refuse toute migration destructive avant de toucher à la base
+      # (règles et tests : supabase/scripts/).
+      - name: Refuser les migrations destructives
+        run: bash supabase/scripts/check-destructive-migrations.sh supabase/migrations
+
+      - name: Installer la CLI Supabase
+        uses: supabase/setup-cli@v1
+        with:
+          version: 3.6.0
+
+      - name: Lier le projet Supabase
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      - name: Appliquer les migrations
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+        run: supabase db push --password "$SUPABASE_DB_PASSWORD"
+
+      # Les dossiers commençant par « _ » (ex. _shared) sont du code partagé,
+      # pas des fonctions déployables.
+      - name: Déployer les fonctions serveur
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          if [ -z "$(find supabase/functions -mindepth 1 -maxdepth 1 -type d ! -name '_*' -print -quit)" ]; then
+            echo "Aucune fonction à déployer."
+            exit 0
+          fi
+          supabase functions deploy --project-ref "$SUPABASE_PROJECT_REF"
