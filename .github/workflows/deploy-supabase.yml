@@ -45,21 +45,10 @@ jobs:
           fi
           echo "Les 3 secrets Supabase sont présents."
 
-      # Refuse toute migration destructive avant de toucher à la base.
+      # Refuse toute migration destructive avant de toucher à la base
+      # (règles et tests : supabase/scripts/).
       - name: Refuser les migrations destructives
-        run: |
-          shopt -s nullglob
-          found=0
-          for f in supabase/migrations/*.sql; do
-            if grep -inE '\b(drop[[:space:]]+(table|schema|column|database)|truncate)\b' "$f"; then
-              echo "::error file=$f::Migration destructive détectée (DROP TABLE/SCHEMA/COLUMN/DATABASE ou TRUNCATE) : déploiement refusé."
-              found=1
-            fi
-          done
-          if [ "$found" -ne 0 ]; then
-            exit 1
-          fi
-          echo "Aucune migration destructive."
+        run: bash supabase/scripts/check-destructive-migrations.sh supabase/migrations
 
       - name: Installer la CLI Supabase
         uses: supabase/setup-cli@v1
