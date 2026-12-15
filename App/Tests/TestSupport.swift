@@ -135,6 +135,8 @@ final class FakeAuthService: AuthService {
     var sendCodeError: AuthServiceError?
     var verifyError: AuthServiceError?
     var signOutError: AuthServiceError?
+    var deleteError: AuthServiceError?
+    var email: String? = "test@example.com"
     /// Code accepté par `verify` ; tout autre code renvoie `invalidCode`.
     var validCode = "123456"
     var userOnVerify = AuthUser(id: UUID())
@@ -142,6 +144,7 @@ final class FakeAuthService: AuthService {
     private(set) var sentEmails: [String] = []
     private(set) var verifyCalls: [(email: String, code: String)] = []
     private(set) var signOutCount = 0
+    private(set) var deleteCount = 0
 
     init(storedUser: AuthUser? = nil) {
         self.storedUser = storedUser
@@ -165,6 +168,14 @@ final class FakeAuthService: AuthService {
     func signOut() async throws {
         signOutCount += 1
         if let signOutError { throw signOutError }
+        storedUser = nil
+    }
+
+    func currentEmail() async -> String? { storedUser == nil ? nil : email }
+
+    func deleteAccount() async throws {
+        deleteCount += 1
+        if let deleteError { throw deleteError }
         storedUser = nil
     }
 }

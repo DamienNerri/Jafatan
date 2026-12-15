@@ -390,4 +390,65 @@ final class RootViewModelTests: XCTestCase {
         await root.signOut()
         XCTAssertEqual(root.authState, .signedOut)
     }
+
+    // MARK: - Suppression du compte
+
+    func testDeleteAccountClearsLocalCacheAndSignsOut() async throws {
+        let auth = FakeAuthService(storedUser: user)
+        let store = InMemoryProfileStore(stored: Fixtures.cached(owner: user.id, pending: true))
+        let root = RootViewModel(store: store, remote: FakeRemoteProfileStore(), auth: auth)
+        await root.restoreSession()
+        root.isShowingSettings = true
+
+        try await root.deleteAccount()
+
+        XCTAssertEqual(auth.deleteCount, 1)
+        XCTAssertNil(store.stored)
+        XCTAssertNil(root.profile)
+        XCTAssertFalse(root.isShowingSettings)
+        XCTAssertEqual(root.authState, .signedOut)
+    }
+
+    func testFailedDeletionKeepsCacheAndSession() async {
+        let auth = FakeAuthService(storedUser: user)
+        auth.deleteError = .network
+        let profile = Fixtures.profile()
+        let cached = Fixtures.cached(profile, owner: user.id, pending: true)
+        let store = InMemoryProfileStore(stored: cached)
+        let remote = FakeRemoteProfileStore()
+        remote.isOffline = true
+        let root = RootViewModel(store: store, remote: remote, auth: auth)
+        await root.restoreSession()
+
+        do {
+            try await root.deleteAccount()
+            XCTFail("La suppression aurait dû échouer")
+        } catch {
+            XCTAssertEqual(error as? AuthServiceError, .network)
+        }
+
+        XCTAssertEqual(store.stored, cached)
+        XCTAssertEqual(root.profile, profile)
+        XCTAssertEqual(root.authState, .signedIn(user))
+    }
+
+    func testDeleteAccountRequiresSession() async {
+        let auth = FakeAuthService()
+        let root = RootViewModel(store: InMemoryProfileStore(), remote: nil, auth: auth)
+        await root.restoreSession()
+        do {
+            try await root.deleteAccount()
+            XCTFail("Sans session, rien ne doit être supprimé")
+        } catch {}
+        XCTAssertEqual(auth.deleteCount, 0)
+    }
+
+    func testCurrentEmailComesFromAuth() async {
+        let auth = FakeAuthService(storedUser: user)
+        auth.email = "moi@example.com"
+        let root = RootViewModel(store: InMemoryProfileStore(), remote: nil, auth: auth)
+        await root.restoreSession()
+        let email = await root.currentEmail()
+        XCTAssertEqual(email, "moi@example.com")
+    }
 }

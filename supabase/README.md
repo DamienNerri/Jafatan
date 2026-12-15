@@ -72,3 +72,12 @@ deno fmt --check && deno lint && deno test --no-prompt
 ```
 
 La CI (job `deno`) fait exactement la même chose.
+
+## Suppression du compte (`functions/delete-account/`)
+
+Appelée par l'écran Réglages de l'app (`POST`, jeton de session dans `Authorization: Bearer …`).
+
+- Supprime **uniquement** l'utilisateur du jeton (`auth.admin.deleteUser`) ; le corps de la requête n'est jamais lu. La cascade `on delete cascade` efface ses lignes (`profiles`, `weigh_ins`).
+- Sans jeton ou jeton invalide : 401. Autre méthode que POST : 405. Échec de suppression : 500 avec un message générique.
+- `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont fournies d'office par Supabase aux fonctions : aucun secret à créer, la clé service role ne quitte jamais le serveur.
+- Logique pure dans `handler.ts` (testée par `handler_test.ts`, sans réseau) ; `index.ts` branche le vrai client Supabase.

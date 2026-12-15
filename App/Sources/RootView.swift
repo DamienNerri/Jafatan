@@ -24,6 +24,7 @@ final class RootViewModel: ObservableObject {
     @Published var isEditingProfile = false
     @Published var isEditingFood = false
     @Published var isEditingSport = false
+    @Published var isShowingSettings = false
 
     let repository: ProfileRepository
     /// `nil` quand la configuration Supabase est absente.
@@ -123,9 +124,29 @@ final class RootViewModel: ObservableObject {
     /// Le cache reste sur l'iPhone, lié à ce compte : un autre compte ne le verra pas.
     func signOut() async {
         try? await auth?.signOut()
+        resetSession()
+    }
+
+    /// Supprime le compte et ses données sur le serveur. Seulement si le serveur confirme, le cache
+    /// de l'iPhone est vidé et on revient à l'écran de connexion. En cas d'échec, rien n'est effacé,
+    /// la session reste ouverte et l'erreur remonte à l'écran des Réglages.
+    func deleteAccount() async throws {
+        guard let auth, currentUser != nil else { throw ProfileError.notSignedIn }
+        try await auth.deleteAccount()
+        try? repository.local.delete()
+        resetSession()
+    }
+
+    /// E-mail du compte, pour l'affichage dans les Réglages.
+    func currentEmail() async -> String? {
+        await auth?.currentEmail()
+    }
+
+    private func resetSession() {
         isEditingProfile = false
         isEditingFood = false
         isEditingSport = false
+        isShowingSettings = false
         profile = nil
         isLoadingProfile = false
         authState = auth == nil ? .missingConfig : .signedOut
@@ -170,13 +191,17 @@ struct RootView: View {
     @ViewBuilder
     private var signedInContent: some View {
         if let profile = viewModel.profile {
-            HomeScreen(
-                profile: profile,
-                onEditProfile: { viewModel.isEditingProfile = true },
-                onEditFood: { viewModel.isEditingFood = true },
-                onEditSport: { viewModel.isEditingSport = true },
-                onSignOut: { Task { await viewModel.signOut() } }
-            )
+            NavigationStack {
+                HomeScreen(
+                    profile: profile,
+                    onEditFood: { viewModel.isEditingFood = true },
+                    onEditSport: { viewModel.isEditingSport = true },
+                    onOpenSettings: { viewModel.isShowingSettings = true }
+                )
+                .navigationDestination(isPresented: $viewModel.isShowingSettings) {
+                    SettingsScreen(root: viewModel)
+                }
+            }
             .sheet(isPresented: $viewModel.isEditingFood) {
                 FoodPreferencesView(
                     existing: profile.food,
@@ -221,37 +246,58 @@ private struct LoadingView: View {
     }
 }
 
+/// Écran des Réglages branché sur le RootViewModel (compte, préférences, déconnexion, suppression).
+private struct SettingsScreen: View {
+    @ObservedObject var root: RootViewModel
+    @StateObject private var viewModel: SettingsViewModel
+
+    init(root: RootViewModel) {
+        self.root = root
+        _viewModel = StateObject(wrappedValue: SettingsViewModel(
+            loadEmail: { await root.currentEmail() },
+            versionText: SettingsViewModel.versionText(info: Bundle.main.infoDictionary),
+            signOut: { await root.signOut() },
+            deleteAccount: { try await root.deleteAccount() }
+        ))
+    }
+
+    var body: some View {
+        SettingsView(
+            viewModel: viewModel,
+            onEditProfile: { root.isEditingProfile = true },
+            onEditFood: { root.isEditingFood = true },
+            onEditSport: { root.isEditingSport = true }
+        )
+    }
+}
+
 /// Garde le ViewModel de l'accueil synchronisé avec le profil courant.
 private struct HomeScreen: View {
     let profile: UserProfile
-    let onEditProfile: () -> Void
     let onEditFood: () -> Void
     let onEditSport: () -> Void
-    let onSignOut: () -> Void
+    let onOpenSettings: () -> Void
     @StateObject private var viewModel: HomeViewModel
 
     init(
         profile: UserProfile,
-        onEditProfile: @escaping () -> Void,
         onEditFood: @escaping () -> Void,
         onEditSport: @escaping () -> Void,
-        onSignOut: @escaping () -> Void
+        onOpenSettings: @escaping () -> Void
     ) {
         self.profile = profile
-        self.onEditProfile = onEditProfile
         self.onEditFood = onEditFood
         self.onEditSport = onEditSport
-        self.onSignOut = onSignOut
+        self.onOpenSettings = onOpenSettings
         _viewModel = StateObject(wrappedValue: HomeViewModel(profile: profile))
     }
 
     var body: some View {
         HomeView(
             viewModel: viewModel,
-            onEditProfile: onEditProfile,
             onEditFood: onEditFood,
             onEditSport: onEditSport,
-            onSignOut: onSignOut
+            onOpenSettings: onOpenSettings
         )
             .onChange(of: profile) { _, newValue in
                 viewModel.update(newValue)
