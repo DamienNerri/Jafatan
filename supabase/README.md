@@ -1,7 +1,7 @@
 # Supabase (backend Jafatan)
 
 - `config.jsonc` : configuration de la stack locale (générée par `supabase init`, CLI 3.6.0). Aucun secret : les valeurs sensibles passent par `env(...)`.
-- `migrations/` : schéma SQL versionné. Première migration : tables `profiles` et `weigh_ins`, RLS activée (chacun ne voit que ses lignes, `anon` n'a aucun accès). Puis table `foods` (voir « Données Ciqual »).
+- `migrations/` : schéma SQL versionné. Première migration : tables `profiles` et `weigh_ins`, RLS activée (chacun ne voit que ses lignes, `anon` n'a aucun accès). Puis table `foods` (voir « Données Ciqual »), puis recettes et plans de repas (voir ci-dessous).
 - `tests/database/` : tests pgTAP, lancés par `supabase test db`.
 
 ## Données Ciqual (table `foods`, JAF-9)
@@ -13,6 +13,15 @@
 - Poids unitaires et densités ne sont pas des données Ciqual : chaque valeur ajoutée doit être listée ici avec sa source.
 - Les calculs (conversion d'unités, valeurs d'une recette et d'une portion) sont faits dans `JafatanCore` (`RecipeNutritionCalculator`), jamais par l'IA.
 - **État** : la structure et la RLS sont en place ; les lignes Ciqual ne sont pas encore importées (fichier officiel inaccessible depuis l'environnement des agents).
+
+## Recettes, plans de repas et favoris (JAF-10)
+
+- `recipes` (auteur, titre, portions, durée, `steps` = tableau JSON `{ "text", "timer_seconds" facultatif }`) et `recipe_ingredients` (aliment de `foods`, quantité, unité = rawValue de `IngredientUnit`).
+- `meal_plans` (1 à 14 jours) et `meals` (date, type `breakfast`/`lunch`/`dinner`/`snack`, recette, portions, statut `planned`/`eaten`/`replaced`).
+- `meal_logs` : ce qui a vraiment été mangé (recette ou aliment), avec kcal et macros **calculées par JafatanCore**, jamais en SQL ni par l'IA.
+- `favorite_recipes` : recettes favorites.
+- RLS : chacun ne voit et ne modifie que ses recettes, plans, repas, journal et favoris ; une recette n'est visible que par son auteur (partage prévu à l'étape 7) ; impossible de rattacher un repas, un ingrédient, une entrée du journal ou un favori aux données d'un autre ; `anon` n'a aucun accès.
+- Une recette utilisée par un repas ou par le journal ne peut pas être supprimée (clé étrangère contrôlée en fin de transaction, pour que la suppression du compte passe en cascade).
 
 ## En local (Docker requis)
 
@@ -77,7 +86,7 @@ La CI (job `deno`) fait exactement la même chose.
 
 Appelée par l'écran Réglages de l'app (`POST`, jeton de session dans `Authorization: Bearer …`).
 
-- Supprime **uniquement** l'utilisateur du jeton (`auth.admin.deleteUser`) ; le corps de la requête n'est jamais lu. La cascade `on delete cascade` efface ses lignes (`profiles`, `weigh_ins`).
+- Supprime **uniquement** l'utilisateur du jeton (`auth.admin.deleteUser`) ; le corps de la requête n'est jamais lu. La cascade `on delete cascade` efface ses lignes (`profiles`, `weigh_ins`, recettes, plans, repas, journal, favoris).
 - Sans jeton ou jeton invalide : 401. Autre méthode que POST : 405. Échec de suppression : 500 avec un message générique.
 - `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont fournies d'office par Supabase aux fonctions : aucun secret à créer, la clé service role ne quitte jamais le serveur.
 - Logique pure dans `handler.ts` (testée par `handler_test.ts`, sans réseau) ; `index.ts` branche le vrai client Supabase.
