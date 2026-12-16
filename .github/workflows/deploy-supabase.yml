@@ -64,14 +64,20 @@ jobs:
 
       # CLI 3.x : sans --remote, « db push » vise la base locale.
       # --remote seul = le projet lié à l'étape précédente.
+      # --yes : la CI n'a pas de terminal pour confirmer. Sûr car l'étape
+      # « Refuser les migrations destructives » tourne avant (décision du
+      # Chef de projet du 16/12/2026).
       - name: Appliquer les migrations
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-        run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD"
+        run: supabase db push --remote --yes --password "$SUPABASE_DB_PASSWORD"
 
       # Les dossiers commençant par « _ » (ex. _shared) sont du code partagé,
       # pas des fonctions déployables.
+      # --remote=<ref> : forme 3.x (--project-ref est un alias déprécié).
+      # --yes n'est ajouté que si l'aide de la CLI installée le liste, pour ne
+      # jamais passer une option inconnue.
       - name: Déployer les fonctions serveur
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -81,4 +87,8 @@ jobs:
             echo "Aucune fonction à déployer."
             exit 0
           fi
-          supabase functions deploy --remote="$SUPABASE_PROJECT_REF"
+          args=(--remote="$SUPABASE_PROJECT_REF")
+          if supabase functions deploy --help 2>&1 | grep -q -- '--yes'; then
+            args+=(--yes)
+          fi
+          supabase functions deploy "${args[@]}"
