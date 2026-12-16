@@ -27,7 +27,7 @@ La CI (job `supabase`) fait exactement la même chose.
 ## Déploiement automatique (`.github/workflows/deploy-supabase.yml`)
 
 - Déclenché à chaque push sur `main` qui touche `supabase/**` (ou le workflow lui-même), et à la demande via « Run workflow » (onglet Actions > Déploiement Supabase). **Jamais sur les pull requests.**
-- Étapes : vérification des secrets, refus des migrations destructives, `supabase link`, `supabase db push`, puis `supabase functions deploy` s'il existe au moins un dossier de fonction (les dossiers commençant par `_`, comme `_shared`, sont du code partagé et ne sont pas déployés).
+- Étapes : vérification des secrets, refus des migrations destructives, `supabase link`, `supabase db push --remote` (avec la CLI 3.x, sans `--remote` la commande vise la base locale), puis `supabase functions deploy --remote=<ref>` s'il existe au moins un dossier de fonction (les dossiers commençant par `_`, comme `_shared`, sont du code partagé et ne sont pas déployés).
 - Garde anti-destructif (`scripts/check-destructive-migrations.sh`, testée à chaque PR par `scripts/test-check-destructive-migrations.sh` dans le job `supabase`) : le job échoue avant de toucher à la base si une instruction d'un fichier de `migrations/` est :
   - `DROP TABLE`, `DROP SCHEMA`, `DROP DATABASE`, `DROP VIEW`, `DROP MATERIALIZED VIEW`, `DROP FUNCTION` ou `TRUNCATE` ;
   - `ALTER TABLE … DROP …` (suppression de colonne, avec ou sans le mot `COLUMN`) ;
