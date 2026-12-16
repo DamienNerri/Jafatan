@@ -294,7 +294,7 @@ final class MealPlanTests: XCTestCase {
 
     func testPlanDayFromDateUsesGivenTimeZone() {
         // 2026-12-16 23:30 UTC = 2026-12-17 00:30 à Paris.
-        let date = Date(timeIntervalSince1970: 1_797_379_200 +23 * 3600 + 1800)
+        let date = Date(timeIntervalSince1970: 1_797_379_200 + 23 * 3600 + 1800)
         XCTAssertEqual(PlanDay(date, in: TimeZone(secondsFromGMT: 0)!), PlanDay(string: "2026-12-16"))
         XCTAssertEqual(PlanDay(date, in: TimeZone(secondsFromGMT: 3600)!), PlanDay(string: "2026-12-17"))
     }
