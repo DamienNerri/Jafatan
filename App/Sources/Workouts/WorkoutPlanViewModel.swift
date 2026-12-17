@@ -34,6 +34,10 @@ final class WorkoutPlanViewModel: ObservableObject {
     static let painNotice = "Une douleur qui persiste ? Parles-en à un professionnel de santé."
     static let restText = "Repos aujourd'hui : récupère bien, tes muscles se construisent maintenant 😌"
     static let noPlanText = "Ton programme de la semaine, calé sur ton niveau et ton matériel, en un tap."
+    static let feedbackQueuedMessage = "Ressenti enregistré 👍 Il partira dès le retour du réseau, et on ajustera tes prochaines séances."
+    static let noAdjustmentMessage = "Merci pour ton ressenti ! Ton programme reste le même, continue comme ça 💪"
+    static let upMessage = "Bien joué ! Tes prochaines séances montent d'un cran 🔥"
+    static let downMessage = "Séance costaude : on a allégé tes prochaines séances. Récupère bien 💪"
 
     @Published private(set) var cached: CachedWorkoutPlan?
     @Published private(set) var isLoading = false
@@ -80,8 +84,11 @@ final class WorkoutPlanViewModel: ObservableObject {
         return plan
     }
 
-    /// Nombre de saisies (séries et séances terminées) qui attendent d'être envoyées.
-    var pendingCount: Int { (cached?.pendingSets.count ?? 0) + (cached?.pendingDone.count ?? 0) }
+    /// Nombre de saisies (séries, séances terminées, ressentis, ajustements) qui attendent d'être envoyées.
+    var pendingCount: Int { cached?.pendingCount ?? 0 }
+
+    /// Ajustements reçus du serveur pendant cette session, par séance source.
+    private var adjustments: [Int: WorkoutAdjustment] = [:]
 
     // MARK: - Chargement et génération
 
@@ -168,9 +175,51 @@ final class WorkoutPlanViewModel: ObservableObject {
         await syncPending()
     }
 
-    /// Envoie la file en attente (après une saisie, au chargement, au retour au premier plan).
+    /// Enregistre le ressenti sur l'iPhone (gardé hors ligne), l'envoie, puis demande l'ajustement
+    /// des séances suivantes (JAF-32).
+    /// - Returns: le message à afficher (ajustement fait, message de prudence en cas de douleur,
+    ///   ressenti en attente du réseau, ou erreur).
+    func saveFeedback(_ feedback: WorkoutFeedback) async -> String {
+        guard let current = cached else { return WorkoutPlanServiceError.unknown.message }
+        adjustments[feedback.workoutId] = nil
+        errorMessage = nil
+        persist(current.recordingFeedback(feedback, at: now()))
+        await syncPending()
+        if let pending = cached,
+           pending.pendingFeedback.contains(where: { $0.workoutId == feedback.workoutId })
+            || pending.pendingAdjust.contains(feedback.workoutId) {
+            return isOffline ? Self.feedbackQueuedMessage : (errorMessage ?? Self.feedbackQueuedMessage)
+        }
+        if let adjustment = adjustments[feedback.workoutId] {
+            return Self.adjustmentMessage(adjustment) ?? Self.noAdjustmentMessage
+        }
+        return errorMessage ?? Self.noAdjustmentMessage
+    }
+
+    /// Message après un ajustement : prudence en cas de douleur, sinon hausse ou baisse, sinon `nil`.
+    static func adjustmentMessage(_ adjustment: WorkoutAdjustment) -> String? {
+        if let health = adjustment.healthMessage { return health }
+        guard adjustment.adjustedCount > 0 else { return nil }
+        switch adjustment.direction {
+        case "up": return upMessage
+        case "down": return downMessage
+        default: return nil
+        }
+    }
+
+    /// Une saisie de la file d'envoi.
+    private enum SyncStep {
+        case set(DoneSet)
+        case done(Int)
+        case feedback(WorkoutFeedback)
+        case adjust(Int)
+    }
+
+    /// Envoie la file en attente (après une saisie, au chargement, au retour au premier plan), une
+    /// saisie à la fois et dans l'ordre : séries, séances terminées, ressentis, puis ajustements.
     /// Recommence tant que de nouvelles saisies arrivent pendant l'envoi. Ce qui a été envoyé est
-    /// retiré de la file ; le reste attend la prochaine tentative.
+    /// retiré de la file. Une saisie refusée définitivement par le serveur est retirée avec un
+    /// message, pour ne pas bloquer la file ; sinon le reste attend la prochaine tentative.
     /// - Returns: `false` si le serveur n'a pas pu être joint (réseau), `true` sinon.
     @discardableResult
     func syncPending() async -> Bool {
@@ -178,28 +227,82 @@ final class WorkoutPlanViewModel: ObservableObject {
         guard !isSyncing else { return true }
         isSyncing = true
         defer { isSyncing = false }
-        while let pending = cached, pending.hasPending {
-            let sets = pending.pendingSets
-            let done = pending.pendingDone
+        while let pending = cached, let step = Self.nextStep(pending) {
             do {
-                if !sets.isEmpty {
-                    try await service.saveSets(sets)
-                }
-                for workoutId in done {
-                    try await service.markDone(workoutId: workoutId)
-                }
+                try await perform(step, service: service)
             } catch {
                 let serviceError = error as? WorkoutPlanServiceError ?? .unknown
-                isOffline = serviceError == .network
-                if !isOffline { errorMessage = serviceError.message }
-                return !isOffline
+                if serviceError == .network {
+                    isOffline = true
+                    return false
+                }
+                isOffline = false
+                guard Self.drops(step, on: serviceError) else {
+                    errorMessage = serviceError.message
+                    return true
+                }
+                if serviceError == .adjustmentExists, case let .adjust(workoutId) = step {
+                    // Déjà ajustée (autre appareil, double envoi) : on relit le programme.
+                    adjustments[workoutId] = WorkoutAdjustment(direction: "none", adjustedCount: 0,
+                                                               healthMessage: nil)
+                    remove(step)
+                    try? await reloadPlan(service)
+                    continue
+                }
+                errorMessage = serviceError.message
             }
             isOffline = false
-            if let latest = cached {
-                persist(latest.removingSent(sets: sets, done: done, at: now()))
-            }
+            remove(step)
         }
         return true
+    }
+
+    private static func nextStep(_ pending: CachedWorkoutPlan) -> SyncStep? {
+        if let set = pending.pendingSets.first { return .set(set) }
+        if let workoutId = pending.pendingDone.first { return .done(workoutId) }
+        if let feedback = pending.pendingFeedback.first { return .feedback(feedback) }
+        if let workoutId = pending.pendingAdjust.first { return .adjust(workoutId) }
+        return nil
+    }
+
+    /// `true` si la saisie doit quitter la file après cette erreur (la renvoyer échouerait encore).
+    /// Un ajustement refusé pour une autre raison qu'une panne (`unknown`) est aussi abandonné :
+    /// le programme reste simplement tel quel.
+    private static func drops(_ step: SyncStep, on error: WorkoutPlanServiceError) -> Bool {
+        if case .adjust = step { return error != .unknown && error != .aiUnavailable }
+        return error.isPermanent
+    }
+
+    private func perform(_ step: SyncStep, service: WorkoutPlanService) async throws {
+        switch step {
+        case let .set(set):
+            try await service.saveSets([set])
+        case let .done(workoutId):
+            try await service.markDone(workoutId: workoutId)
+        case let .feedback(feedback):
+            try await service.saveFeedback(feedback)
+        case let .adjust(workoutId):
+            let adjustment = try await service.adjust(workoutId: workoutId)
+            adjustments[workoutId] = adjustment
+            // Exercices remplacés côté serveur : on relit le programme (la file n'a plus rien
+            // pour ces séances, déjà ajustées seulement si elles n'étaient pas commencées).
+            try? await reloadPlan(service)
+            if let message = Self.adjustmentMessage(adjustment) { infoMessage = message }
+        }
+    }
+
+    private func remove(_ step: SyncStep) {
+        guard let latest = cached else { return }
+        switch step {
+        case let .set(set):
+            persist(latest.removingSent(sets: [set], at: now()))
+        case let .done(workoutId):
+            persist(latest.removingSent(done: [workoutId], at: now()))
+        case let .feedback(feedback):
+            persist(latest.removingSent(feedback: [feedback], at: now()))
+        case let .adjust(workoutId):
+            persist(latest.removingSent(adjusted: [workoutId], at: now()))
+        }
     }
 
     func dismissError() {

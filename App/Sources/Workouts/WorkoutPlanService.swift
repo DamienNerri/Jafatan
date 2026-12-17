@@ -16,6 +16,21 @@ protocol WorkoutPlanService: AnyObject {
     func saveSets(_ sets: [DoneSet]) async throws
     /// Marque la séance terminée (`workouts.status = 'done'`).
     func markDone(workoutId: Int) async throws
+    /// Enregistre le ressenti d'une séance (le dernier envoyé remplace le précédent).
+    func saveFeedback(_ feedback: WorkoutFeedback) async throws
+    /// Demande à la fonction serveur `adjust-workouts` d'ajuster les séances restantes de la semaine
+    /// d'après le ressenti de la séance `workoutId`. Seul `workout_id` est envoyé.
+    func adjust(workoutId: Int) async throws -> WorkoutAdjustment
+}
+
+/// Réponse de `adjust-workouts` (JAF-32).
+struct WorkoutAdjustment: Equatable {
+    /// `up`, `down`, `pain` ou `none` (décidé par le serveur, en code).
+    let direction: String
+    /// Nombre de séances modifiées.
+    let adjustedCount: Int
+    /// Message de prudence en cas de douleur, sinon `nil`.
+    let healthMessage: String?
 }
 
 /// Erreurs remontées à l'écran, avec un message en français.
@@ -28,6 +43,13 @@ enum WorkoutPlanServiceError: Error, Equatable {
     case profileMissing
     case aiUnavailable
     case personalData
+    /// Saisie refusée par le serveur (contrainte, droits, donnée modifiée entre-temps) : la
+    /// renvoyer ne servirait à rien.
+    case rejected
+    /// La séance a déjà été ajustée (409 de `adjust-workouts`).
+    case adjustmentExists
+    /// Le ressenti de la séance n'est pas enregistré (422 de `adjust-workouts`).
+    case feedbackMissing
     case unknown
 
     var message: String {
@@ -48,12 +70,27 @@ enum WorkoutPlanServiceError: Error, Equatable {
             return "Le coach fait une pause. Réessaie dans quelques minutes, on y est presque !"
         case .personalData:
             return "Tes préférences sport contiennent une adresse e-mail : retire-la pour générer ton programme."
+        case .rejected:
+            return "Une saisie a été refusée (programme modifié entre-temps) : on l'a retirée de la file d'envoi."
+        case .adjustmentExists:
+            return "Tes prochaines séances ont déjà été ajustées après celle-ci."
+        case .feedbackMissing:
+            return "Donne d'abord ton ressenti sur la séance."
         case .unknown:
             return "Oups, ça n'a pas marché. Réessaie plus tard."
         }
     }
 
-    /// Erreur correspondant au champ `code` des réponses d'erreur de `generate-workout-plan`.
+    /// `true` si renvoyer la même saisie échouerait encore : elle est retirée de la file d'envoi.
+    var isPermanent: Bool {
+        switch self {
+        case .rejected, .feedbackMissing, .adjustmentExists: return true
+        default: return false
+        }
+    }
+
+    /// Erreur correspondant au champ `code` des réponses d'erreur de `generate-workout-plan` et
+    /// de `adjust-workouts`.
     static func fromServerCode(_ code: String?) -> WorkoutPlanServiceError {
         switch code {
         case "plan_exists": return .planExists
@@ -63,6 +100,9 @@ enum WorkoutPlanServiceError: Error, Equatable {
         case "profile_missing", "profile_invalid": return .profileMissing
         case "ai_unavailable": return .aiUnavailable
         case "personal_data": return .personalData
+        case "adjustment_exists": return .adjustmentExists
+        case "feedback_missing": return .feedbackMissing
+        case "workout_not_found", "workout_not_done", "bad_request": return .rejected
         default: return .unknown
         }
     }

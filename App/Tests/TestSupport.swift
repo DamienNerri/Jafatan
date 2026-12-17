@@ -687,10 +687,24 @@ final class FakeWorkoutPlanService: WorkoutPlanService {
     /// Simule l'absence de réseau : chaque appel lève `WorkoutPlanServiceError.network`.
     var isOffline = false
 
+    /// Séries refusées par la base (exercice remplacé entre-temps) : `.rejected`.
+    var rejectedExerciseIds: Set<Int> = []
+    var feedbackError: WorkoutPlanServiceError?
+    /// Réponse de `adjust-workouts`.
+    var adjustResult = WorkoutAdjustment(direction: "none", adjustedCount: 0, healthMessage: nil)
+    var adjustError: WorkoutPlanServiceError?
+    /// Programme « en base » après un ajustement réussi (exercices remplacés).
+    var planAfterAdjust: StoredWorkoutPlan?
+    /// Exécutés pendant l'envoi, avant la réponse : simulent un double appui.
+    var duringSaveSets: (() async -> Void)?
+    var duringSaveFeedback: (() async -> Void)?
+
     private(set) var generateCalls: [PlanDay] = []
     private(set) var planCalls: [PlanDay] = []
     private(set) var savedSets: [DoneSet] = []
     private(set) var doneWorkouts: [Int] = []
+    private(set) var savedFeedback: [WorkoutFeedback] = []
+    private(set) var adjustCalls: [Int] = []
 
     init(stored: StoredWorkoutPlan? = nil) {
         self.stored = stored
@@ -714,6 +728,10 @@ final class FakeWorkoutPlanService: WorkoutPlanService {
 
     func saveSets(_ sets: [DoneSet]) async throws {
         if isOffline { throw WorkoutPlanServiceError.network }
+        await duringSaveSets?()
+        if sets.contains(where: { rejectedExerciseIds.contains($0.workoutExerciseId) }) {
+            throw WorkoutPlanServiceError.rejected
+        }
         savedSets.append(contentsOf: sets)
         if let current = stored {
             stored = sets.reduce(current) { $0.recording($1) }
@@ -724,6 +742,21 @@ final class FakeWorkoutPlanService: WorkoutPlanService {
         if isOffline { throw WorkoutPlanServiceError.network }
         doneWorkouts.append(workoutId)
         stored = stored?.markingDone(workoutId: workoutId)
+    }
+
+    func saveFeedback(_ feedback: WorkoutFeedback) async throws {
+        if isOffline { throw WorkoutPlanServiceError.network }
+        await duringSaveFeedback?()
+        if let feedbackError { throw feedbackError }
+        savedFeedback.append(feedback)
+    }
+
+    func adjust(workoutId: Int) async throws -> WorkoutAdjustment {
+        if isOffline { throw WorkoutPlanServiceError.network }
+        adjustCalls.append(workoutId)
+        if let adjustError { throw adjustError }
+        if let planAfterAdjust { stored = planAfterAdjust }
+        return adjustResult
     }
 }
 
@@ -759,6 +792,17 @@ enum WorkoutFixtures {
             cached = cached.recording(set, at: MealFixtures.mondayNoon)
         }
         return cached
+    }
+
+    /// Le programme après un ajustement en baisse : squat ramené à 1 série, séance du lundi faite.
+    static func adjustedPlan() -> StoredWorkoutPlan {
+        let lighterSquat = StoredWorkoutExercise(id: 13, position: 1, exerciseName: "Squat goblet",
+                                                 sets: 1, reps: 10, plannedLoadKg: 16, restSeconds: 90)
+        let strength = StoredWorkout(id: 1, scheduledOn: monday, kind: .strength,
+                                     durationMinutes: 45, status: .done, exercises: [squat, pushUp])
+        let thursday = StoredWorkout(id: 3, scheduledOn: monday.adding(days: 3), kind: .strength,
+                                     durationMinutes: 45, exercises: [lighterSquat])
+        return StoredWorkoutPlan(id: 7, weekStart: monday, workouts: [strength, swimming, thursday])
     }
 
     static func set(_ exerciseId: Int, _ number: Int, reps: Int, load: Double?) -> DoneSet {

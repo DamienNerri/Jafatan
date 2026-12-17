@@ -203,44 +203,53 @@ struct WorkoutSessionView: View {
         .jafCardStyle()
     }
 
+    @ViewBuilder
     private var controls: some View {
-        Button {
-            viewModel.nextExercise()
-        } label: {
-            Label(WorkoutSessionViewModel.nextExerciseLabel, systemImage: "chevron.right")
-                .font(.title3.weight(.semibold))
-                .frame(maxWidth: .infinity, minHeight: 56)
-        }
-        .buttonStyle(.bordered)
-        .tint(Color.accentColor)
-        .disabled(!viewModel.canGoToNextExercise)
-    }
-
-    private var finishedContent: some View {
-        VStack(spacing: 20) {
-            Spacer()
-            Image(systemName: "trophy.fill")
-                .font(.system(size: 64))
-                .foregroundStyle(Color.accentColor)
-            Text(WorkoutSessionViewModel.finishedTitle)
-                .font(.largeTitle.bold())
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color.jafTextPrimary)
-            Text(WorkoutSessionViewModel.finishedText)
-                .font(.title3)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color.jafTextSecondary)
-            PainNotice()
-            Spacer()
+        if viewModel.canFinishEarly {
+            // Dernier exercice : on peut finir sans faire les séries restantes.
             Button {
-                dismiss()
+                Task { await viewModel.finish() }
             } label: {
-                Text("Fermer")
-                    .font(.title3.weight(.bold))
+                Label(WorkoutSessionViewModel.finishEarlyLabel, systemImage: "flag.checkered")
+                    .font(.title3.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 56)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
             .tint(Color.accentColor)
+        } else {
+            Button {
+                viewModel.nextExercise()
+            } label: {
+                Label(WorkoutSessionViewModel.nextExerciseLabel, systemImage: "chevron.right")
+                    .font(.title3.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 56)
+            }
+            .buttonStyle(.bordered)
+            .tint(Color.accentColor)
+            .disabled(!viewModel.canGoToNextExercise)
+        }
+    }
+
+    /// Fin de séance : bravo, puis le formulaire de ressenti (JAF-32).
+    private var finishedContent: some View {
+        ScrollView {
+            VStack(spacing: 20) {
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 64))
+                    .foregroundStyle(Color.accentColor)
+                Text(WorkoutSessionViewModel.finishedTitle)
+                    .font(.largeTitle.bold())
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.jafTextPrimary)
+                Text(WorkoutSessionViewModel.finishedText)
+                    .font(.title3)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.jafTextSecondary)
+                WorkoutFeedbackView(viewModel: viewModel.makeFeedbackViewModel()) {
+                    dismiss()
+                }
+            }
+            .padding(.vertical)
         }
     }
 

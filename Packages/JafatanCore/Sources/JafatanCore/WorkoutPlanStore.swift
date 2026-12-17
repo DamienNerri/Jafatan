@@ -11,6 +11,10 @@ public struct CachedWorkoutPlan: Codable, Equatable, Sendable {
     public let pendingSets: [DoneSet]
     /// Séances terminées à marquer `done` sur le serveur.
     public let pendingDone: [Int]
+    /// Ressentis à envoyer (`workout_feedback`), un par séance (JAF-32).
+    public let pendingFeedback: [WorkoutFeedback]
+    /// Séances dont le ressenti doit déclencher l'ajustement des séances suivantes (JAF-32).
+    public let pendingAdjust: [Int]
     public let savedAt: Date
 
     public init(
@@ -18,43 +22,104 @@ public struct CachedWorkoutPlan: Codable, Equatable, Sendable {
         plan: StoredWorkoutPlan,
         pendingSets: [DoneSet] = [],
         pendingDone: [Int] = [],
+        pendingFeedback: [WorkoutFeedback] = [],
+        pendingAdjust: [Int] = [],
         savedAt: Date
     ) {
         self.ownerId = ownerId
         self.plan = plan
         self.pendingSets = pendingSets
         self.pendingDone = pendingDone
+        self.pendingFeedback = pendingFeedback
+        self.pendingAdjust = pendingAdjust
         self.savedAt = savedAt
     }
 
+    enum CodingKeys: String, CodingKey {
+        case ownerId, plan, pendingSets, pendingDone, pendingFeedback, pendingAdjust, savedAt
+    }
+
+    /// Un cache écrit avant JAF-32 (sans ressentis ni ajustements en attente) reste lisible.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        ownerId = try container.decode(UUID.self, forKey: .ownerId)
+        plan = try container.decode(StoredWorkoutPlan.self, forKey: .plan)
+        pendingSets = try container.decodeIfPresent([DoneSet].self, forKey: .pendingSets) ?? []
+        pendingDone = try container.decodeIfPresent([Int].self, forKey: .pendingDone) ?? []
+        pendingFeedback = try container.decodeIfPresent([WorkoutFeedback].self, forKey: .pendingFeedback) ?? []
+        pendingAdjust = try container.decodeIfPresent([Int].self, forKey: .pendingAdjust) ?? []
+        savedAt = try container.decode(Date.self, forKey: .savedAt)
+    }
+
     /// `true` tant qu'une saisie attend d'être envoyée.
-    public var hasPending: Bool { !pendingSets.isEmpty || !pendingDone.isEmpty }
+    public var hasPending: Bool {
+        !pendingSets.isEmpty || !pendingDone.isEmpty || !pendingFeedback.isEmpty || !pendingAdjust.isEmpty
+    }
+
+    /// Nombre de saisies en attente (séries, séances terminées, ressentis, ajustements).
+    public var pendingCount: Int {
+        pendingSets.count + pendingDone.count + pendingFeedback.count + pendingAdjust.count
+    }
+
+    /// Copie avec un autre programme et d'autres files (les champs omis sont gardés).
+    private func with(
+        plan: StoredWorkoutPlan? = nil,
+        pendingSets: [DoneSet]? = nil,
+        pendingDone: [Int]? = nil,
+        pendingFeedback: [WorkoutFeedback]? = nil,
+        pendingAdjust: [Int]? = nil,
+        at date: Date
+    ) -> CachedWorkoutPlan {
+        CachedWorkoutPlan(
+            ownerId: ownerId,
+            plan: plan ?? self.plan,
+            pendingSets: pendingSets ?? self.pendingSets,
+            pendingDone: pendingDone ?? self.pendingDone,
+            pendingFeedback: pendingFeedback ?? self.pendingFeedback,
+            pendingAdjust: pendingAdjust ?? self.pendingAdjust,
+            savedAt: date
+        )
+    }
 
     /// Enregistre une série : visible tout de suite dans le programme et ajoutée à la file d'envoi
     /// (une nouvelle saisie de la même série remplace l'ancienne).
     public func recording(_ set: DoneSet, at date: Date) -> CachedWorkoutPlan {
         var queue = pendingSets.filter { !$0.isSameSet(as: set) }
         queue.append(set)
-        return CachedWorkoutPlan(ownerId: ownerId, plan: plan.recording(set), pendingSets: queue,
-                                 pendingDone: pendingDone, savedAt: date)
+        return with(plan: plan.recording(set), pendingSets: queue, at: date)
     }
 
     /// Marque une séance terminée et l'ajoute à la file d'envoi (une seule fois).
     public func markingDone(workoutId: Int, at date: Date) -> CachedWorkoutPlan {
         let queue = pendingDone.contains(workoutId) ? pendingDone : pendingDone + [workoutId]
-        return CachedWorkoutPlan(ownerId: ownerId, plan: plan.markingDone(workoutId: workoutId),
-                                 pendingSets: pendingSets, pendingDone: queue, savedAt: date)
+        return with(plan: plan.markingDone(workoutId: workoutId), pendingDone: queue, at: date)
     }
 
-    /// Retire de la file ce qui a bien été envoyé. Une série saisie à nouveau pendant l'envoi
-    /// (valeurs différentes) reste en file.
-    public func removingSent(sets: [DoneSet], done: [Int], at date: Date) -> CachedWorkoutPlan {
-        CachedWorkoutPlan(
-            ownerId: ownerId,
-            plan: plan,
+    /// Ajoute un ressenti à la file (il remplace un ressenti en attente de la même séance) et
+    /// demande l'ajustement des séances suivantes (une seule fois par séance).
+    public func recordingFeedback(_ feedback: WorkoutFeedback, at date: Date) -> CachedWorkoutPlan {
+        var queue = pendingFeedback.filter { $0.workoutId != feedback.workoutId }
+        queue.append(feedback)
+        let adjust = pendingAdjust.contains(feedback.workoutId)
+            ? pendingAdjust : pendingAdjust + [feedback.workoutId]
+        return with(pendingFeedback: queue, pendingAdjust: adjust, at: date)
+    }
+
+    /// Retire de la file ce qui a bien été envoyé (ou refusé définitivement par le serveur). Une
+    /// série ou un ressenti saisis à nouveau pendant l'envoi (valeurs différentes) restent en file.
+    public func removingSent(
+        sets: [DoneSet] = [],
+        done: [Int] = [],
+        feedback: [WorkoutFeedback] = [],
+        adjusted: [Int] = [],
+        at date: Date
+    ) -> CachedWorkoutPlan {
+        with(
             pendingSets: pendingSets.filter { !sets.contains($0) },
             pendingDone: pendingDone.filter { !done.contains($0) },
-            savedAt: date
+            pendingFeedback: pendingFeedback.filter { !feedback.contains($0) },
+            pendingAdjust: pendingAdjust.filter { !adjusted.contains($0) },
+            at: date
         )
     }
 
@@ -69,8 +134,7 @@ public struct CachedWorkoutPlan: Codable, Equatable, Sendable {
         for workoutId in pendingDone where merged.workout(id: workoutId) != nil {
             merged = merged.markingDone(workoutId: workoutId)
         }
-        return CachedWorkoutPlan(ownerId: ownerId, plan: merged, pendingSets: pendingSets,
-                                 pendingDone: pendingDone, savedAt: date)
+        return with(plan: merged, at: date)
     }
 }
 

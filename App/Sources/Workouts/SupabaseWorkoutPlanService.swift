@@ -63,6 +63,42 @@ final class SupabaseWorkoutPlanService: WorkoutPlanService {
         let status: String
     }
 
+    /// Colonnes modifiables d'un ressenti déjà enregistré (droit `UPDATE` de `workout_feedback`) :
+    /// tout sauf `workout_id`. Zone et commentaire toujours envoyés, `null` compris.
+    private struct FeedbackUpdate: Encodable {
+        let feedback: WorkoutFeedback
+
+        enum CodingKeys: String, CodingKey {
+            case difficulty, fatigue, enjoyment, pain, pain_area, pain_exercise_ids, comment
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(feedback.difficulty, forKey: .difficulty)
+            try container.encode(feedback.fatigue, forKey: .fatigue)
+            try container.encode(feedback.enjoyment, forKey: .enjoyment)
+            try container.encode(feedback.pain, forKey: .pain)
+            try container.encode(feedback.painArea, forKey: .pain_area)
+            try container.encode(feedback.painExerciseIds, forKey: .pain_exercise_ids)
+            try container.encode(feedback.comment, forKey: .comment)
+        }
+    }
+
+    private struct WorkoutIdRow: Decodable {
+        let workout_id: Int
+    }
+
+    /// Corps envoyé à `adjust-workouts` : l'identifiant de la séance seulement.
+    private struct AdjustBody: Encodable {
+        let workout_id: Int
+    }
+
+    private struct AdjustResponse: Decodable {
+        let direction: String?
+        let adjusted_count: Int?
+        let health_message: String?
+    }
+
     private static let planColumns =
         "id,week_start,workouts(id,scheduled_on,kind,fixed_activity_name,duration_minutes,status,"
         + "workout_exercises(id,position,exercise_name,sets,reps,planned_load_kg,rest_seconds))"
@@ -132,7 +168,7 @@ final class SupabaseWorkoutPlanService: WorkoutPlanService {
                     .execute()
             }
         } catch {
-            throw Self.mapped(error)
+            throw Self.mappedWrite(error)
         }
     }
 
@@ -144,11 +180,63 @@ final class SupabaseWorkoutPlanService: WorkoutPlanService {
                 .eq("id", value: workoutId)
                 .execute()
         } catch {
+            throw Self.mappedWrite(error)
+        }
+    }
+
+    /// Mise à jour de la ligne de la séance si elle existe, sinon insertion. Pas d'upsert
+    /// PostgREST : `workout_id` n'a pas de droit `UPDATE` (rattachement figé).
+    func saveFeedback(_ feedback: WorkoutFeedback) async throws {
+        do {
+            let updated: [WorkoutIdRow] = try await client
+                .from("workout_feedback")
+                .update(FeedbackUpdate(feedback: feedback))
+                .eq("workout_id", value: feedback.workoutId)
+                .select("workout_id")
+                .execute()
+                .value
+            guard updated.isEmpty else { return }
+            try await client
+                .from("workout_feedback")
+                .insert(feedback, returning: .minimal)
+                .execute()
+        } catch {
+            throw Self.mappedWrite(error)
+        }
+    }
+
+    func adjust(workoutId: Int) async throws -> WorkoutAdjustment {
+        do {
+            // Le jeton de la session est joint par le SDK ; la fonction lit les données avec ce jeton.
+            let response: AdjustResponse = try await client.functions.invoke(
+                "adjust-workouts",
+                options: FunctionInvokeOptions(body: AdjustBody(workout_id: workoutId))
+            )
+            return WorkoutAdjustment(
+                direction: response.direction ?? "none",
+                adjustedCount: response.adjusted_count ?? 0,
+                healthMessage: response.health_message
+            )
+        } catch FunctionsError.httpError(_, let data) {
+            let code = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.code
+            throw WorkoutPlanServiceError.fromServerCode(code)
+        } catch {
             throw Self.mapped(error)
         }
     }
 
     private static func mapped(_ error: Error) -> WorkoutPlanServiceError {
         error is URLError ? .network : .unknown
+    }
+
+    /// Écritures : réseau → nouvel essai plus tard ; refus définitif de la base (contrainte,
+    /// donnée invalide, droits RLS : SQLSTATE 22…, 23…, 42501), par exemple une série d'un exercice
+    /// remplacé entre-temps par un ajustement → saisie retirée de la file ; le reste → nouvel essai.
+    private static func mappedWrite(_ error: Error) -> WorkoutPlanServiceError {
+        if let error = error as? PostgrestError, let code = error.code,
+           code.hasPrefix("22") || code.hasPrefix("23") || code == "42501" {
+            return .rejected
+        }
+        return mapped(error)
     }
 }

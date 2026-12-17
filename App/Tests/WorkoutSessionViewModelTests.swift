@@ -236,4 +236,36 @@ final class WorkoutSessionViewModelTests: XCTestCase {
         XCTAssertFalse(screen.isIdleTimerDisabled)
         XCTAssertTrue(setup.notifications.cancelled.contains(WorkoutSessionViewModel.restNotificationId))
     }
+
+    // MARK: - Fin de séance et ressenti (JAF-32)
+
+    func testFinishEarlyOnLastExercise() async {
+        let setup = makeSetup()
+        let session = setup.session
+        XCTAssertFalse(session.canFinishEarly)
+        session.nextExercise()
+        XCTAssertTrue(session.canFinishEarly)
+
+        await session.finish()
+        XCTAssertTrue(session.isFinished)
+        XCTAssertFalse(session.canFinishEarly)
+        XCTAssertEqual(setup.service.doneWorkouts, [1])
+        // Une seule fois.
+        await session.finish()
+        XCTAssertEqual(setup.service.doneWorkouts, [1])
+
+        let feedback = session.makeFeedbackViewModel()
+        XCTAssertEqual(feedback.workout.id, 1)
+        XCTAssertFalse(feedback.isSent)
+    }
+
+    func testDoubleTapOnCompleteSetIgnored() async {
+        let setup = makeSetup()
+        let session = setup.session
+        setup.service.duringSaveSets = { await session.completeSet() }
+        await session.completeSet()
+        XCTAssertEqual(setup.service.savedSets, [WorkoutFixtures.set(11, 1, reps: 10, load: 16)])
+        XCTAssertEqual(session.currentSetNumber, 2)
+        XCTAssertFalse(session.isSaving)
+    }
 }

@@ -1,10 +1,11 @@
 -- JAF-11 : tests pgTAP du schéma et de la RLS des programmes sportifs, séances et ressentis.
+-- JAF-32 : zone et exercices douloureux des ressentis, journal des ajustements.
 -- Lancés en CI par `supabase test db`. Tout est fait dans une transaction annulée à la fin.
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(78);
+select plan(95);
 
 -- ---------------------------------------------------------------------------
 -- Structure (20 tests)
@@ -29,7 +30,8 @@ select columns_are('public', 'workout_sets_done',
   array['id', 'workout_exercise_id', 'set_number', 'reps_done', 'load_kg', 'done_at'],
   'workout_sets_done : colonnes attendues');
 select columns_are('public', 'workout_feedback',
-  array['workout_id', 'difficulty', 'fatigue', 'enjoyment', 'pain', 'comment', 'created_at'],
+  array['workout_id', 'difficulty', 'fatigue', 'enjoyment', 'pain', 'comment', 'created_at',
+        'pain_area', 'pain_exercise_ids'],
   'workout_feedback : colonnes attendues, sans nom ni e-mail');
 
 select ok((select relrowsecurity from pg_class where oid = 'public.workout_plans'::regclass), 'RLS activée sur workout_plans');
@@ -48,6 +50,16 @@ select is((select count(*)::int from pg_policies where schemaname = 'public' and
   4, 'workout_sets_done : quatre politiques');
 select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'workout_feedback'),
   4, 'workout_feedback : quatre politiques');
+
+-- JAF-32 : journal des ajustements (4 tests)
+select has_table('public', 'workout_adjustments', 'la table workout_adjustments existe');
+select columns_are('public', 'workout_adjustments',
+  array['id', 'plan_id', 'source_workout_id', 'direction', 'prompt_version', 'created_at'],
+  'workout_adjustments : colonnes attendues, sans nom ni e-mail');
+select ok((select relrowsecurity from pg_class where oid = 'public.workout_adjustments'::regclass),
+  'RLS activée sur workout_adjustments');
+select is((select count(*)::int from pg_policies where schemaname = 'public' and tablename = 'workout_adjustments'),
+  2, 'workout_adjustments : deux politiques (lecture et ajout, via le plan)');
 
 -- ---------------------------------------------------------------------------
 -- Données de test (en tant que postgres, la RLS ne s'applique pas)
@@ -72,9 +84,12 @@ insert into public.workout_sets_done (id, workout_exercise_id, set_number, reps_
   (204, 203, 1, 12, null);
 insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment, pain, comment) values
   (102, 3, 2, 5, false, 'Super séance');
+insert into public.workout_adjustments (id, plan_id, source_workout_id, direction) overriding system value values
+  (106, 101, 102, 'down'),
+  (206, 201, 202, 'none');
 
 -- ---------------------------------------------------------------------------
--- Contraintes (22 tests)
+-- Contraintes (29 tests)
 -- ---------------------------------------------------------------------------
 select throws_ok(
   $$ insert into public.workout_plans (user_id, week_start) values ('11111111-1111-1111-1111-111111111111', '2026-12-22') $$,
@@ -143,15 +158,41 @@ select throws_ok(
   $$ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment, comment)
      values (105, 3, 3, 3, repeat('a', 501)) $$,
   '23514', null, 'un commentaire de plus de 500 caractères est refusé');
-select lives_ok(
+select throws_ok(
   $$ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment, pain) values (105, 1, 5, 1, true) $$,
-  'les bornes 1 et 5 sont acceptées');
+  '23514', null, 'une douleur sans zone ni exercice est refusée');
+select throws_ok(
+  $$ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment, pain, pain_area)
+     values (105, 3, 3, 3, false, 'Genou') $$,
+  '23514', null, 'une zone de douleur sans douleur est refusée');
+select throws_ok(
+  $$ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment, pain, pain_exercise_ids)
+     values (105, 3, 3, 3, false, '{103}') $$,
+  '23514', null, 'un exercice douloureux sans douleur est refusé');
+select throws_ok(
+  $$ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment, pain, pain_area)
+     values (105, 3, 3, 3, true, repeat('a', 81)) $$,
+  '23514', null, 'une zone de douleur de plus de 80 caractères est refusée');
+select throws_ok(
+  $$ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment, pain, pain_area)
+     values (105, 3, 3, 3, true, '   ') $$,
+  '23514', null, 'une zone de douleur vide est refusée');
+select lives_ok(
+  $$ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment, pain, pain_area, pain_exercise_ids)
+     values (105, 1, 5, 1, true, 'Genou droit', '{103}') $$,
+  'les bornes 1 et 5 sont acceptées, avec une douleur localisée');
+select throws_ok(
+  $$ insert into public.workout_adjustments (plan_id, source_workout_id, direction) values (101, 105, 'sideways') $$,
+  '23514', null, 'une direction d''ajustement inconnue est refusée');
+select throws_ok(
+  $$ insert into public.workout_adjustments (plan_id, source_workout_id, direction) values (101, 102, 'up') $$,
+  '23505', null, 'un seul ajustement par séance source');
 select throws_ok(
   $$ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment) values (105, 3, 3, 3) $$,
   '23505', null, 'un seul ressenti par séance');
 
 -- ---------------------------------------------------------------------------
--- Utilisateur B connecté : ne voit et ne touche rien de A (25 tests)
+-- Utilisateur B connecté : ne voit et ne touche rien de A (30 tests)
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
@@ -161,6 +202,20 @@ select results_eq('select id from public.workouts', $$ values (202::bigint) $$, 
 select results_eq('select id from public.workout_exercises', $$ values (203::bigint) $$, 'B ne voit que son exercice');
 select results_eq('select id from public.workout_sets_done', $$ values (204::bigint) $$, 'B ne voit que sa série');
 select is_empty('select workout_id from public.workout_feedback', 'B ne voit aucun ressenti de A');
+select results_eq('select id from public.workout_adjustments', $$ values (206::bigint) $$,
+  'B ne voit que son ajustement');
+select throws_ok(
+  $$ insert into public.workout_adjustments (plan_id, source_workout_id, direction) values (101, 105, 'up') $$,
+  '42501', null, 'B ne peut pas journaliser un ajustement dans le programme de A');
+select throws_ok(
+  $$ insert into public.workout_adjustments (plan_id, source_workout_id, direction) values (201, 105, 'up') $$,
+  '42501', null, 'B ne peut pas rattacher une séance de A à son programme');
+select throws_ok(
+  $$ update public.workout_adjustments set direction = 'up' where id = 206 $$,
+  '42501', null, 'le journal des ajustements ne se modifie pas');
+select throws_ok(
+  $$ delete from public.workout_adjustments where id = 206 $$,
+  '42501', null, 'le journal des ajustements ne se supprime pas');
 
 select is_empty($$ update public.workout_plans set week_start = '2026-12-28' where id = 101 returning id $$,
   'B ne peut pas modifier le programme de A');
@@ -233,7 +288,7 @@ select is((select count(*)::int from public.workout_sets_done s
   'l''exercice et la série de A existent toujours');
 
 -- ---------------------------------------------------------------------------
--- Visiteur non connecté (anon) : aucun accès (5 tests)
+-- Visiteur non connecté (anon) : aucun accès (6 tests)
 -- ---------------------------------------------------------------------------
 reset role;
 set local role anon;
@@ -244,6 +299,7 @@ select throws_ok('select * from public.workouts', '42501', null, 'anon ne peut p
 select throws_ok('select * from public.workout_exercises', '42501', null, 'anon ne peut pas lire workout_exercises');
 select throws_ok('select * from public.workout_sets_done', '42501', null, 'anon ne peut pas lire workout_sets_done');
 select throws_ok('select * from public.workout_feedback', '42501', null, 'anon ne peut pas lire workout_feedback');
+select throws_ok('select * from public.workout_adjustments', '42501', null, 'anon ne peut pas lire workout_adjustments');
 
 -- ---------------------------------------------------------------------------
 -- Suppression du compte : cascade (3 tests)
@@ -256,15 +312,17 @@ select is(
         + (select count(*) from public.workouts where id in (102, 105))
         + (select count(*) from public.workout_exercises where id = 103)
         + (select count(*) from public.workout_sets_done where id = 104)
-        + (select count(*) from public.workout_feedback where workout_id in (102, 105)))::int,
+        + (select count(*) from public.workout_feedback where workout_id in (102, 105))
+        + (select count(*) from public.workout_adjustments where id = 106))::int,
   0, 'supprimer le compte de A supprime son programme, ses séances, exercices, séries et ressentis');
 select is(
   (select (select count(*) from public.workout_plans where id = 201)
         + (select count(*) from public.workouts where id = 202)
         + (select count(*) from public.workout_exercises where id = 203)
         + (select count(*) from public.workout_sets_done where id = 204)
-        + (select count(*) from public.workout_feedback where workout_id = 202))::int,
-  5, 'les données de B sont conservées');
+        + (select count(*) from public.workout_feedback where workout_id = 202)
+        + (select count(*) from public.workout_adjustments where id = 206))::int,
+  6, 'les données de B sont conservées');
 
 select * from finish();
 rollback;
