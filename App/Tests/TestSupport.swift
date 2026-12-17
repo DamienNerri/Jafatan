@@ -210,3 +210,95 @@ final class FakeAuthService: AuthService {
         storedUser = nil
     }
 }
+
+/// Cache du plan de repas en mémoire pour les tests.
+final class InMemoryMealPlanStore: MealPlanStore {
+    var stored: CachedMealPlan?
+    private(set) var saveCount = 0
+
+    init(stored: CachedMealPlan? = nil) {
+        self.stored = stored
+    }
+
+    func load() throws -> CachedMealPlan? { stored }
+
+    func save(_ cached: CachedMealPlan) throws {
+        saveCount += 1
+        stored = cached
+    }
+
+    func delete() throws { stored = nil }
+}
+
+/// Faux service des plans de repas : réponses programmables, appels comptés.
+final class FakeMealPlanService: MealPlanService {
+    /// Plan renvoyé par `latestPlan` (« le dernier plan en base »).
+    var latest: StoredMealPlan?
+    /// Plan qui devient le dernier plan après une génération réussie.
+    var planAfterGenerate: StoredMealPlan?
+    var generateError: MealPlanServiceError?
+    var latestError: MealPlanServiceError?
+
+    private(set) var generateCalls: [(start: PlanDay, days: Int)] = []
+    private(set) var latestCount = 0
+
+    init(latest: StoredMealPlan? = nil) {
+        self.latest = latest
+    }
+
+    func generate(start: PlanDay, days: Int) async throws {
+        generateCalls.append((start, days))
+        if let generateError { throw generateError }
+        if let planAfterGenerate { latest = planAfterGenerate }
+    }
+
+    func latestPlan() async throws -> StoredMealPlan? {
+        latestCount += 1
+        if let latestError { throw latestError }
+        return latest
+    }
+}
+
+enum MealFixtures {
+    /// Lundi 21 décembre 2026.
+    static let monday = PlanDay(year: 2026, month: 12, day: 21)!
+
+    /// Midi UTC le lundi 21 décembre 2026.
+    static let mondayNoon = Date(timeIntervalSince1970: 1_797_854_400)
+
+    static let rice = Food(id: 1, name: "Riz cuit", aisle: .grocery,
+                           kcalPer100g: 200, proteinGPer100g: 10, carbsGPer100g: 20, fatGPer100g: 5)
+    static let zucchini = Food(id: 2, name: "Courgette", aisle: .fruitsVegetables,
+                               kcalPer100g: 100, proteinGPer100g: 5, carbsGPer100g: 10, fatGPer100g: 2)
+
+    /// 2 portions : 200 g de riz + 100 g de courgette → 500 kcal, 250 kcal la portion.
+    static let riceBowl = Recipe(
+        id: 10, title: "Bol de riz aux courgettes", servings: 2, durationMinutes: 20,
+        steps: [RecipeStep(text: "Cuire le riz.", timerSeconds: 600), RecipeStep(text: "Ajouter les courgettes.")],
+        ingredients: [
+            Ingredient(foodId: 1, quantity: 200, unit: .g),
+            Ingredient(foodId: 2, quantity: 100, unit: .g),
+        ])
+
+    /// 1 portion : 100 g de courgette → 100 kcal.
+    static let steamed = Recipe(
+        id: 11, title: "Courgette vapeur", servings: 1, durationMinutes: 10,
+        steps: [RecipeStep(text: "Cuire à la vapeur.")],
+        ingredients: [Ingredient(foodId: 2, quantity: 100, unit: .g)])
+
+    static func plan(id: Int = 1, start: PlanDay = monday) -> StoredMealPlan {
+        StoredMealPlan(
+            id: id,
+            startDate: start,
+            days: 7,
+            meals: [
+                PlannedMeal(date: start, mealType: .breakfast, recipeId: 11, servings: 1),
+                PlannedMeal(date: start, mealType: .lunch, recipeId: 10, servings: 1.5),
+                PlannedMeal(date: start, mealType: .dinner, recipeId: 10, servings: 1, status: .replaced),
+                PlannedMeal(date: start.adding(days: 1), mealType: .lunch, recipeId: 11, servings: 2),
+            ],
+            recipes: [riceBowl, steamed],
+            foods: [rice, zucchini]
+        )
+    }
+}

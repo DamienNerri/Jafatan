@@ -1,0 +1,82 @@
+import SwiftUI
+import JafatanCore
+
+/// Détail d'une recette : durée, portions, valeurs du repas, ingrédients mis à l'échelle et étapes.
+struct RecipeDetailView: View {
+    @StateObject private var viewModel: RecipeDetailViewModel
+
+    init(viewModel: RecipeDetailViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let mealLabel = viewModel.mealLabel {
+                    Text(mealLabel.uppercased())
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+                Text(viewModel.title)
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(Color.jafTextPrimary)
+
+                HStack(spacing: 16) {
+                    Label(viewModel.durationText, systemImage: "clock")
+                    Label(viewModel.servingsText, systemImage: "person.2")
+                }
+                .font(.subheadline)
+                .foregroundStyle(Color.jafTextSecondary)
+
+                if let values = viewModel.values {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(MealPlanViewModel.kcalText(values))
+                            .font(.jafNumber(.title2))
+                            .foregroundStyle(Color.accentColor)
+                        MacrosLine(values: values)
+                    }
+                    .jafCardStyle()
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionTitle("Ingrédients")
+                    ForEach(viewModel.ingredients) { line in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(line.quantityText)
+                                .font(.jafNumber(.body))
+                                .foregroundStyle(Color.jafTextPrimary)
+                                .frame(minWidth: 90, alignment: .leading)
+                            Text(line.name)
+                                .font(.body)
+                                .foregroundStyle(Color.jafTextPrimary)
+                        }
+                    }
+                }
+                .jafCardStyle()
+
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionTitle("Étapes")
+                    ForEach(viewModel.steps) { step in
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text("\(step.id)")
+                                .font(.jafNumber(.headline))
+                                .foregroundStyle(Color.accentColor)
+                            Text(step.text)
+                                .font(.body)
+                                .foregroundStyle(Color.jafTextPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Text("Bon appétit, tu gères !")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.jafTextSecondary)
+                        .padding(.top, 4)
+                }
+                .jafCardStyle()
+            }
+            .padding()
+        }
+        .background(Color.jafBackground.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}

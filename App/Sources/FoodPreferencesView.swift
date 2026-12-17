@@ -6,9 +6,12 @@ struct FoodPreferencesView: View {
     @StateObject private var viewModel: FoodPreferencesViewModel
     private let onCancel: () -> Void
     private let onSaved: (FoodPreferences) -> Void
+    /// Message facultatif en haut de l'écran (par exemple avant la première génération des menus).
+    private let introMessage: String?
 
     init(
         existing: FoodPreferences?,
+        introMessage: String? = nil,
         save: @escaping (FoodPreferences) throws -> Void,
         onCancel: @escaping () -> Void,
         onSaved: @escaping (FoodPreferences) -> Void
@@ -16,6 +19,7 @@ struct FoodPreferencesView: View {
         _viewModel = StateObject(wrappedValue: FoodPreferencesViewModel(existing: existing, save: save))
         self.onCancel = onCancel
         self.onSaved = onSaved
+        self.introMessage = introMessage
     }
 
     var body: some View {
@@ -27,6 +31,12 @@ struct FoodPreferencesView: View {
                 Spacer()
                 Button("Annuler", action: onCancel)
                     .foregroundStyle(Color.jafTextSecondary)
+            }
+
+            if let introMessage {
+                Label(introMessage, systemImage: "fork.knife")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
             }
 
             ScrollView {

@@ -62,6 +62,7 @@ final class HomeViewModel: ObservableObject {
 
 struct HomeView: View {
     @ObservedObject var viewModel: HomeViewModel
+    @ObservedObject var mealPlan: MealPlanViewModel
     let onEditFood: () -> Void
     let onEditSport: () -> Void
     let onOpenSettings: () -> Void
@@ -75,6 +76,7 @@ struct HomeView: View {
                 Text(viewModel.greeting)
                     .font(.title3)
                     .foregroundStyle(Color.jafTextPrimary)
+                TodaySection(mealPlan: mealPlan)
                 TargetsView(targets: viewModel.targets)
                 PreferencesCard(
                     systemImage: "fork.knife",
@@ -105,6 +107,61 @@ struct HomeView: View {
                 }
                 .accessibilityLabel("Réglages")
             }
+        }
+    }
+}
+
+/// Repas du jour (kcal et macros calculés en code, total face à la cible) et accès à la semaine.
+private struct TodaySection: View {
+    @ObservedObject var mealPlan: MealPlanViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("Aujourd'hui")
+            MealPlanStatusBanner(viewModel: mealPlan)
+            if let plan = mealPlan.plan {
+                if let today = mealPlan.todayModel {
+                    DayCard(day: today, plan: plan, viewModel: mealPlan)
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Ton plan ne couvre pas aujourd'hui : prépare ta nouvelle semaine !")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.jafTextSecondary)
+                        GeneratePlanButton(viewModel: mealPlan)
+                    }
+                    .jafCardStyle()
+                }
+            } else if mealPlan.isLoading {
+                ProgressView()
+                    .tint(Color.accentColor)
+                    .frame(maxWidth: .infinity)
+                    .jafCardStyle()
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Tes menus de la semaine, calés sur tes cibles, en un tap.")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.jafTextSecondary)
+                    GeneratePlanButton(viewModel: mealPlan)
+                }
+                .jafCardStyle()
+            }
+            NavigationLink {
+                WeekMealsView(viewModel: mealPlan)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "calendar")
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                    Text("Mes repas de la semaine")
+                        .font(.headline)
+                        .foregroundStyle(Color.jafTextPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(Color.jafTextSecondary)
+                }
+                .jafCardStyle()
+            }
+            .buttonStyle(.plain)
         }
     }
 }

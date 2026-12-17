@@ -509,6 +509,38 @@ final class RootViewModelTests: XCTestCase {
         XCTAssertEqual(root.authState, .signedOut)
     }
 
+    func testDeleteAccountAlsoClearsMealPlanCache() async throws {
+        let auth = FakeAuthService(storedUser: user)
+        let mealStore = InMemoryMealPlanStore(stored: CachedMealPlan(ownerId: user.id, plan: MealFixtures.plan(), savedAt: Date()))
+        let root = RootViewModel(
+            store: InMemoryProfileStore(stored: Fixtures.cached(owner: user.id)),
+            remote: FakeRemoteProfileStore(),
+            auth: auth,
+            mealPlans: FakeMealPlanService(),
+            mealPlanStore: mealStore
+        )
+        await root.restoreSession()
+
+        try await root.deleteAccount()
+
+        XCTAssertNil(mealStore.stored)
+    }
+
+    func testRequestFoodPreferencesOpensSheetWithMessageThenSaveClearsIt() async throws {
+        let root = makeRoot(store: InMemoryProfileStore(stored: Fixtures.cached(owner: user.id)))
+        await root.restoreSession()
+
+        root.requestFoodPreferences(message: MealPlanViewModel.foodPreferencesMessage)
+        XCTAssertTrue(root.isEditingFood)
+        XCTAssertEqual(root.foodPreferencesIntro, MealPlanViewModel.foodPreferencesMessage)
+
+        try root.saveFoodLocally(Fixtures.food())
+        await root.didSaveFood()
+        XCTAssertFalse(root.isEditingFood)
+        XCTAssertNil(root.foodPreferencesIntro)
+        XCTAssertNotNil(root.profile?.food)
+    }
+
     func testFailedDeletionKeepsCacheAndSession() async {
         let auth = FakeAuthService(storedUser: user)
         auth.deleteError = .network

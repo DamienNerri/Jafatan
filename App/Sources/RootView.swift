@@ -23,17 +23,34 @@ final class RootViewModel: ObservableObject {
     @Published private(set) var isLoadingProfile = false
     @Published var isEditingProfile = false
     @Published var isEditingFood = false
+    /// Message affiché en haut des préférences alimentaires quand on les ouvre avant de générer les menus.
+    @Published var foodPreferencesIntro: String?
     @Published var isEditingSport = false
     @Published var isShowingSettings = false
 
     let repository: ProfileRepository
     /// `nil` quand la configuration Supabase est absente.
     let auth: AuthService?
+    /// Plans de repas sur le serveur (`nil` sans configuration Supabase).
+    let mealPlans: MealPlanService?
+    /// Cache local du plan de repas (mode hors ligne), vidé à la suppression du compte.
+    let mealPlanStore: MealPlanStore?
 
-    init(store: ProfileStore, remote: RemoteProfileStore?, auth: AuthService?) {
+    init(
+        store: ProfileStore,
+        remote: RemoteProfileStore?,
+        auth: AuthService?,
+        mealPlans: MealPlanService? = nil,
+        mealPlanStore: MealPlanStore? = nil
+    ) {
         self.repository = ProfileRepository(local: store, remote: remote)
         self.auth = auth
+        self.mealPlans = mealPlans
+        self.mealPlanStore = mealPlanStore
     }
+
+    /// Compte connecté, ou `nil`.
+    var signedInUserId: UUID? { currentUser?.id }
 
     private var currentUser: AuthUser? {
         if case let .signedIn(user) = authState { return user }
@@ -84,9 +101,16 @@ final class RootViewModel: ObservableObject {
         profile = updated
     }
 
+    /// Ouvre les préférences alimentaires avec un message (préférences manquantes avant les menus).
+    func requestFoodPreferences(message: String) {
+        foodPreferencesIntro = message
+        isEditingFood = true
+    }
+
     /// L'écran des préférences a enregistré : on le ferme puis on envoie au serveur.
     func didSaveFood() async {
         isEditingFood = false
+        foodPreferencesIntro = nil
         await flushPending()
     }
 
@@ -134,6 +158,7 @@ final class RootViewModel: ObservableObject {
         guard let auth, currentUser != nil else { throw ProfileError.notSignedIn }
         try await auth.deleteAccount()
         try? repository.local.delete()
+        try? mealPlanStore?.delete()
         resetSession()
     }
 
@@ -145,6 +170,7 @@ final class RootViewModel: ObservableObject {
     private func resetSession() {
         isEditingProfile = false
         isEditingFood = false
+        foodPreferencesIntro = nil
         isEditingSport = false
         isShowingSettings = false
         profile = nil
@@ -157,8 +183,20 @@ struct RootView: View {
     @StateObject private var viewModel: RootViewModel
     @Environment(\.scenePhase) private var scenePhase
 
-    init(store: ProfileStore = ProfileStorage.defaultStore(), remote: RemoteProfileStore?, auth: AuthService?) {
-        _viewModel = StateObject(wrappedValue: RootViewModel(store: store, remote: remote, auth: auth))
+    init(
+        store: ProfileStore = ProfileStorage.defaultStore(),
+        remote: RemoteProfileStore?,
+        auth: AuthService?,
+        mealPlans: MealPlanService? = nil,
+        mealPlanStore: MealPlanStore = ProfileStorage.defaultMealPlanStore()
+    ) {
+        _viewModel = StateObject(wrappedValue: RootViewModel(
+            store: store,
+            remote: remote,
+            auth: auth,
+            mealPlans: mealPlans,
+            mealPlanStore: mealPlanStore
+        ))
     }
 
     var body: some View {
@@ -190,10 +228,14 @@ struct RootView: View {
 
     @ViewBuilder
     private var signedInContent: some View {
-        if let profile = viewModel.profile {
+        if let profile = viewModel.profile, let userId = viewModel.signedInUserId {
             NavigationStack {
                 HomeScreen(
                     profile: profile,
+                    userId: userId,
+                    mealPlans: viewModel.mealPlans,
+                    mealPlanStore: viewModel.mealPlanStore ?? (ProfileStorage.defaultMealPlanStore() as MealPlanStore),
+                    onNeedFoodPreferences: { viewModel.requestFoodPreferences(message: $0) },
                     onEditFood: { viewModel.isEditingFood = true },
                     onEditSport: { viewModel.isEditingSport = true },
                     onOpenSettings: { viewModel.isShowingSettings = true }
@@ -202,9 +244,10 @@ struct RootView: View {
                     SettingsScreen(root: viewModel)
                 }
             }
-            .sheet(isPresented: $viewModel.isEditingFood) {
+            .sheet(isPresented: $viewModel.isEditingFood, onDismiss: { viewModel.foodPreferencesIntro = nil }) {
                 FoodPreferencesView(
                     existing: profile.food,
+                    introMessage: viewModel.foodPreferencesIntro,
                     save: { try viewModel.saveFoodLocally($0) },
                     onCancel: { viewModel.isEditingFood = false },
                     onSaved: { _ in Task { await viewModel.didSaveFood() } }
@@ -271,16 +314,21 @@ private struct SettingsScreen: View {
     }
 }
 
-/// Garde le ViewModel de l'accueil synchronisé avec le profil courant.
+/// Garde les ViewModels de l'accueil et du plan de repas synchronisés avec le profil courant.
 private struct HomeScreen: View {
     let profile: UserProfile
     let onEditFood: () -> Void
     let onEditSport: () -> Void
     let onOpenSettings: () -> Void
     @StateObject private var viewModel: HomeViewModel
+    @StateObject private var mealPlan: MealPlanViewModel
 
     init(
         profile: UserProfile,
+        userId: UUID,
+        mealPlans: MealPlanService?,
+        mealPlanStore: MealPlanStore,
+        onNeedFoodPreferences: @escaping (String) -> Void,
         onEditFood: @escaping () -> Void,
         onEditSport: @escaping () -> Void,
         onOpenSettings: @escaping () -> Void
@@ -290,17 +338,27 @@ private struct HomeScreen: View {
         self.onEditSport = onEditSport
         self.onOpenSettings = onOpenSettings
         _viewModel = StateObject(wrappedValue: HomeViewModel(profile: profile))
+        _mealPlan = StateObject(wrappedValue: MealPlanViewModel(
+            profile: profile,
+            ownerId: userId,
+            service: mealPlans,
+            store: mealPlanStore,
+            onNeedFoodPreferences: onNeedFoodPreferences
+        ))
     }
 
     var body: some View {
         HomeView(
             viewModel: viewModel,
+            mealPlan: mealPlan,
             onEditFood: onEditFood,
             onEditSport: onEditSport,
             onOpenSettings: onOpenSettings
         )
+            .task { await mealPlan.load() }
             .onChange(of: profile) { _, newValue in
                 viewModel.update(newValue)
+                mealPlan.update(newValue)
             }
     }
 }

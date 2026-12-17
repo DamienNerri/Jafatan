@@ -5,11 +5,13 @@ import Supabase
 struct SupabaseServices {
     let auth: SupabaseAuthService
     let profiles: SupabaseRemoteProfileStore
+    let mealPlans: SupabaseMealPlanService
 
     init(config: AppConfig) {
         let client = SupabaseClient(supabaseURL: config.supabaseURL, supabaseKey: config.supabaseAnonKey)
         auth = SupabaseAuthService(client: client)
         profiles = SupabaseRemoteProfileStore(client: client)
+        mealPlans = SupabaseMealPlanService(client: client)
     }
 
     /// Services prêts à l'emploi, ou `nil` si `Config/Secrets.xcconfig` n'est pas rempli.
