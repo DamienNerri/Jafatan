@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="windows-1252"?>
+<!-- Données de test fictives (JAF-41). -->
+<TABLE>
+<COMPO>
+<alim_code> 101 </alim_code>
+<const_code> 327 </const_code>
+<teneur> 100 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 101 </alim_code>
+<const_code> 328 </const_code>
+<teneur> 23,4 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 101 </alim_code>
+<const_code> 25000 </const_code>
+<teneur> 1,25 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 101 </alim_code>
+<const_code> 31000 </const_code>
+<teneur> traces </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 101 </alim_code>
+<const_code> 40000 </const_code>
+<teneur> < 0,5 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 102 </alim_code>
+<const_code> 328 </const_code>
+<teneur> 52,35 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 102 </alim_code>
+<const_code> 25000 </const_code>
+<teneur> &lt; 0,2 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 102 </alim_code>
+<const_code> 31000 </const_code>
+<teneur> 12,345 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 102 </alim_code>
+<const_code> 40000 </const_code>
+<teneur> 0,3 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 103 </alim_code>
+<const_code> 328 </const_code>
+<teneur> 10 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 103 </alim_code>
+<const_code> 25000 </const_code>
+<teneur> - </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 103 </alim_code>
+<const_code> 31000 </const_code>
+<teneur> 1 </teneur>
+<min/>
+</COMPO>
+<COMPO>
+<alim_code> 103 </alim_code>
+<const_code> 40000 </const_code>
+<teneur> 0 </teneur>
+<min/>
+</COMPO>
+</TABLE>
