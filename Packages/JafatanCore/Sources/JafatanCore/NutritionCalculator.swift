@@ -76,7 +76,71 @@ public enum NutritionCalculator {
     /// Cibles complètes : calories et macros.
     /// Protéines : 2,0 g/kg en perte, 1,8 g/kg en prise de masse. Lipides : 25 % des calories. Glucides : le reste.
     public static func targets(_ profile: BodyProfile, goal: Goal, pace: Pace) -> NutritionTargets {
-        let calories = targetCalories(profile, goal: goal, pace: pace).rounded()
+        macros(calories: targetCalories(profile, goal: goal, pace: pace).rounded(), profile: profile, goal: goal)
+    }
+
+    // MARK: - Ajustement du bilan hebdomadaire (JAF-30)
+    //
+    // Garde-fous AJOUTÉS (aucun garde-fou existant n'est modifié) : vitesses maximales, pas et
+    // ajustement cumulé bornés, plafonds. Le plancher (`dailyCalorieFloor`) gagne toujours.
+
+    /// Perte maximale acceptée : 1 % du poids par semaine.
+    public static let maxWeeklyLossRatio = 0.01
+    /// Prise maximale acceptée : 0,5 % du poids par semaine.
+    public static let maxWeeklyGainRatio = 0.005
+    /// Énergie d'un kilo de poids corporel, en kcal.
+    public static let kcalPerKg = 7700.0
+    /// Ajustement cumulé maximal, en kcal par jour (dans les deux sens).
+    public static let maxCalorieAdjustmentKcal = 300
+    /// En prise de masse, les calories ajustées ne dépassent jamais la dépense × 1,15.
+    public static let maxGainCaloriesFactor = 1.15
+
+    /// Vitesse visée, en kg par semaine (négative en perte) : (cible − dépense) × 7 / 7700.
+    public static func targetWeeklyChangeKg(_ profile: BodyProfile, goal: Goal, pace: Pace) -> Double {
+        (targetCalories(profile, goal: goal, pace: pace) - totalDailyEnergyExpenditure(profile)) * 7 / kcalPerKg
+    }
+
+    /// Vitesse maximale acceptée, en kg par semaine (valeur positive) : 1 % du poids en perte,
+    /// 0,5 % en prise de masse.
+    public static func maxWeeklyChangeKg(_ profile: BodyProfile, goal: Goal) -> Double {
+        switch goal {
+        case .loseWeight: return profile.weightKg * maxWeeklyLossRatio
+        case .gainMass: return profile.weightKg * maxWeeklyGainRatio
+        }
+    }
+
+    /// Ajustement ramené dans [−300 ; +300] kcal.
+    public static func clampedAdjustment(_ kcal: Int) -> Int {
+        min(max(kcal, -maxCalorieAdjustmentKcal), maxCalorieAdjustmentKcal)
+    }
+
+    /// Calories cibles avec l'ajustement du bilan hebdomadaire.
+    ///
+    /// Ajustement nul : exactement `targetCalories`. Sinon : cible + ajustement (borné à ±300),
+    /// jamais au-dessus de la dépense en perte ni de la dépense × 1,15 en prise de masse, et
+    /// JAMAIS sous `dailyCalorieFloor` (le plancher gagne toujours).
+    public static func adjustedCalories(_ profile: BodyProfile, goal: Goal, pace: Pace, adjustmentKcal: Int) -> Double {
+        let base = targetCalories(profile, goal: goal, pace: pace)
+        let adjustment = clampedAdjustment(adjustmentKcal)
+        guard adjustment != 0 else { return base }
+        let tdee = totalDailyEnergyExpenditure(profile)
+        let ceiling: Double
+        switch goal {
+        case .loseWeight: ceiling = tdee
+        case .gainMass: ceiling = tdee * maxGainCaloriesFactor
+        }
+        let adjusted = min(base + Double(adjustment), ceiling)
+        return max(adjusted, dailyCalorieFloor(profile, goal: goal))
+    }
+
+    /// Cibles complètes avec l'ajustement du bilan hebdomadaire (mêmes règles de macros que `targets`).
+    public static func targets(_ profile: BodyProfile, goal: Goal, pace: Pace, adjustmentKcal: Int) -> NutritionTargets {
+        let calories = adjustedCalories(profile, goal: goal, pace: pace, adjustmentKcal: adjustmentKcal).rounded()
+        return macros(calories: calories, profile: profile, goal: goal)
+    }
+
+    /// Macros pour des calories déjà arrondies.
+    static func macros(calories: Double, profile: BodyProfile, goal: Goal) -> NutritionTargets {
         let proteinPerKg = goal == .loseWeight ? 2.0 : 1.8
         let protein = (profile.weightKg * proteinPerKg).rounded()
         let fat = (calories * 0.25 / 9).rounded()

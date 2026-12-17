@@ -1,7 +1,8 @@
 // Contexte nutritionnel de l'appelant, partagé par `generate-meal-plan` et `replace-meal`.
 //
 // - Profil (lu avec le jeton de l'appelant) → `BodyProfile`, cibles et plancher calculés en code
-//   (`targets.ts`), jamais reçus de l'app ni de l'IA.
+//   (`targets.ts`), jamais reçus de l'app ni de l'IA. Les cibles intègrent l'ajustement du bilan
+//   hebdomadaire (`calorie_adjustment_kcal`, JAF-30), borné et jamais sous le plancher.
 // - Préférences alimentaires revalidées (`parseFoodPreferences`) : absentes ou illisibles → refus
 //   `food_preferences_missing`, à renvoyer AVANT tout appel à l'IA.
 // - Règles d'exclusion (allergènes cochés et reconnus dans le texte libre, régime, aliments refusés)
@@ -16,6 +17,7 @@ import {
 import { Allergen, FoodPreferences, parseFoodPreferences } from "../nutrition/food-preferences.ts";
 import {
   ACTIVITY_LEVELS,
+  adjustedTargets,
   dailyCalorieFloor,
   Goal,
   GOALS,
@@ -23,7 +25,6 @@ import {
   NutritionTargets,
   PACES,
   SEXES,
-  targets,
 } from "../nutrition/targets.ts";
 import { CatalogFood } from "./check.ts";
 
@@ -37,6 +38,8 @@ export interface ProfileRecord {
   goal: string;
   pace: string;
   food_preferences: unknown;
+  /** Ajustement du bilan hebdomadaire (JAF-30) ; absent ou illisible : 0. */
+  calorie_adjustment_kcal?: number | string | null;
 }
 
 /** Ligne `foods` (les colonnes numeric peuvent arriver en texte). */
@@ -132,7 +135,7 @@ export function nutritionContext(profile: ProfileRecord | null): NutritionContex
   ]);
   return {
     goal,
-    targets: targets(bodyProfile, goal, pace),
+    targets: adjustedTargets(bodyProfile, goal, pace, adjustmentOf(profile)),
     floorKcal: dailyCalorieFloor(bodyProfile, goal),
     prefs,
     allergens,
@@ -164,6 +167,12 @@ export function toCatalogFood(f: FoodRecord): CatalogFood | null {
   const values = [food.kcalPer100g, food.proteinGPer100g, food.carbsGPer100g, food.fatGPer100g];
   if (!Number.isInteger(food.id) || typeof food.name !== "string") return null;
   return values.every((v) => Number.isFinite(v) && v >= 0) ? food : null;
+}
+
+/** Ajustement lu dans le profil (le bornage à ±300 est fait par `adjustedTargets`). */
+function adjustmentOf(profile: ProfileRecord): number {
+  const value = Number(profile.calorie_adjustment_kcal ?? 0);
+  return Number.isFinite(value) ? value : 0;
 }
 
 function includes<T extends string>(list: readonly T[], value: unknown): value is T {

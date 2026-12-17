@@ -31,7 +31,9 @@ Deno.serve((req) =>
     async loadProfile(jwt, userId) {
       const { data, error } = await clientFor(jwt)
         .from("profiles")
-        .select("weight_kg,height_cm,age_years,sex,activity,goal,pace,food_preferences")
+        .select(
+          "weight_kg,height_cm,age_years,sex,activity,goal,pace,food_preferences,calorie_adjustment_kcal",
+        )
         .eq("id", userId)
         .maybeSingle();
       if (error) throw error;

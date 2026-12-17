@@ -540,6 +540,35 @@ final class FakeWeighInService: WeighInService {
     }
 }
 
+/// Faux serveur du bilan hebdomadaire (JAF-30) : dernier bilan, réponse ou erreur programmables.
+final class FakeWeeklyReviewService: WeeklyReviewService {
+    var lastDay: PlanDay?
+    var summary: WeeklyReviewSummary?
+    var error: WeeklyReviewError?
+    /// Erreur de `lastReviewDay` (par défaut : aucune).
+    var lastDayError: WeeklyReviewError?
+
+    private(set) var requestedDays: [PlanDay] = []
+
+    init(lastDay: PlanDay? = nil, summary: WeeklyReviewSummary? = nil) {
+        self.lastDay = lastDay
+        self.summary = summary
+    }
+
+    func lastReviewDay() async throws -> PlanDay? {
+        if let lastDayError { throw lastDayError }
+        return lastDay
+    }
+
+    func requestReview(today: PlanDay) async throws -> WeeklyReviewSummary {
+        requestedDays.append(today)
+        if let error { throw error }
+        guard let summary else { throw WeeklyReviewError.unknown }
+        if summary.reviewedOn != nil { lastDay = summary.reviewedOn }
+        return summary
+    }
+}
+
 /// Faux serveur des groupes d'amis (JAF-29) : groupes, membres, codes et réglages de partage en
 /// mémoire, panne réseau simulée, erreurs programmables.
 final class FakeGroupService: GroupService {

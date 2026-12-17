@@ -51,11 +51,14 @@ public struct ProfileRow: Codable, Equatable, Sendable {
     public let pace: String
     public let foodPreferences: FoodPreferencesColumn
     public let sportPreferences: SportPreferencesColumn
+    /// Ajustement du bilan hebdomadaire (JAF-30) : LU seulement. Jamais envoyé (ni dans `updatePayload`
+    /// ni dans `insertPayload`) : seul le serveur l'écrit. Absent : 0 ; borné à [−300 ; +300].
+    public let calorieAdjustmentKcal: Int
     /// Horodatage du serveur ; `nil` pour une ligne pas encore envoyée.
     public let updatedAt: Date?
 
     /// Colonnes lues par l'app, dans l'ordre des `CodingKeys`.
-    public static let selectedColumns = "id,weight_kg,height_cm,age_years,sex,activity,goal,pace,food_preferences,sport_preferences,updated_at"
+    public static let selectedColumns = "id,weight_kg,height_cm,age_years,sex,activity,goal,pace,food_preferences,sport_preferences,calorie_adjustment_kcal,updated_at"
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -68,6 +71,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         case pace
         case foodPreferences = "food_preferences"
         case sportPreferences = "sport_preferences"
+        case calorieAdjustmentKcal = "calorie_adjustment_kcal"
         case updatedAt = "updated_at"
     }
 
@@ -82,6 +86,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         pace: String,
         foodPreferences: FoodPreferences? = nil,
         sportPreferences: SportPreferences? = nil,
+        calorieAdjustmentKcal: Int = 0,
         updatedAt: Date? = nil
     ) {
         self.init(
@@ -95,6 +100,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
             pace: pace,
             foodPreferencesColumn: FoodPreferencesColumn(foodPreferences),
             sportPreferencesColumn: SportPreferencesColumn(sportPreferences),
+            calorieAdjustmentKcal: calorieAdjustmentKcal,
             updatedAt: updatedAt
         )
     }
@@ -111,6 +117,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         pace: String,
         foodPreferencesColumn: FoodPreferencesColumn,
         sportPreferencesColumn: SportPreferencesColumn,
+        calorieAdjustmentKcal: Int = 0,
         updatedAt: Date? = nil
     ) {
         self.id = id
@@ -123,6 +130,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         self.pace = pace
         self.foodPreferences = foodPreferencesColumn
         self.sportPreferences = sportPreferencesColumn
+        self.calorieAdjustmentKcal = NutritionCalculator.clampedAdjustment(calorieAdjustmentKcal)
         self.updatedAt = updatedAt
     }
 
@@ -137,6 +145,9 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         goal = try container.decode(String.self, forKey: .goal)
         pace = try container.decode(String.self, forKey: .pace)
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt)
+        calorieAdjustmentKcal = NutritionCalculator.clampedAdjustment(
+            (try? container.decodeIfPresent(Int.self, forKey: .calorieAdjustmentKcal)) ?? 0
+        )
         foodPreferences = Self.decodePreferences(FoodPreferences.self, forKey: .foodPreferences, from: container)
         sportPreferences = Self.decodePreferences(SportPreferences.self, forKey: .sportPreferences, from: container)
     }
@@ -161,6 +172,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         } else {
             try container.encode([String: String](), forKey: .sportPreferences)
         }
+        try container.encode(calorieAdjustmentKcal, forKey: .calorieAdjustmentKcal)
         try container.encodeIfPresent(updatedAt, forKey: .updatedAt)
     }
 
@@ -197,6 +209,7 @@ public struct ProfileRow: Codable, Equatable, Sendable {
             pace: profile.pace.rawValue,
             foodPreferences: profile.food,
             sportPreferences: profile.sport,
+            calorieAdjustmentKcal: profile.calorieAdjustmentKcal,
             updatedAt: updatedAt
         )
     }
@@ -240,7 +253,14 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         case let .value(preferences): sport = preferences
         case .invalid: sport = nil
         }
-        return UserProfile(body: body, goal: goal, pace: pace, food: food, sport: sport)
+        return UserProfile(
+            body: body,
+            goal: goal,
+            pace: pace,
+            food: food,
+            sport: sport,
+            calorieAdjustmentKcal: calorieAdjustmentKcal
+        )
     }
 
     /// Colonnes modifiables par `UPDATE` (le droit SQL exclut `id` et les horodatages).

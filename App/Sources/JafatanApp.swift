@@ -23,7 +23,8 @@ struct JafatanApp: App {
                 mealLogs: services?.mealLogs,
                 shoppingLists: services?.shoppingLists,
                 weighIns: services?.weighIns,
-                groups: services?.groups
+                groups: services?.groups,
+                weeklyReviews: services?.weeklyReviews
             )
         }
     }

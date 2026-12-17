@@ -51,9 +51,13 @@ final class OnboardingViewModel: ObservableObject {
 
     /// Enregistre le profil sur l'iPhone ; l'envoi au serveur se fait ensuite, sans bloquer.
     private let save: (UserProfile) throws -> Void
+    /// Profil modifié (`nil` au premier questionnaire) : son ajustement du bilan hebdomadaire est
+    /// gardé tant que l'objectif et l'allure ne changent pas (JAF-30).
+    private let existing: UserProfile?
 
     init(save: @escaping (UserProfile) throws -> Void, existing: UserProfile? = nil) {
         self.save = save
+        self.existing = existing
         self.food = FoodPreferencesViewModel(existing: existing?.food)
         self.sport = SportPreferencesViewModel(existing: existing?.sport)
         if let existing {
@@ -152,7 +156,14 @@ final class OnboardingViewModel: ObservableObject {
               let foodPreferences = food.preferences,
               let sportPreferences = sport.preferences
         else { return nil }
-        return UserProfile(body: body, goal: goal, pace: pace, food: foodPreferences, sport: sportPreferences)
+        return UserProfile(
+            body: body,
+            goal: goal,
+            pace: pace,
+            food: foodPreferences,
+            sport: sportPreferences,
+            calorieAdjustmentKcal: existing?.calorieAdjustmentKept(goal: goal, pace: pace) ?? 0
+        )
     }
 
     /// Cibles affichées au récapitulatif, calculées par `NutritionCalculator`.
