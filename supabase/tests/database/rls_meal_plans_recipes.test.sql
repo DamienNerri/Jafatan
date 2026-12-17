@@ -108,7 +108,7 @@ select throws_ok(
   $$ insert into public.meals (plan_id, date, meal_type, recipe_id, servings) values (8001, '2026-12-15', 'brunch', 9001, 1) $$,
   '23514', null, 'un type de repas inconnu est refusé');
 select throws_ok(
-  $$ insert into public.meals (plan_id, date, meal_type, recipe_id, servings, status) values (8001, '2026-12-15', 'lunch', 9001, 1, 'skipped') $$,
+  $$ insert into public.meals (plan_id, date, meal_type, recipe_id, servings, status) values (8001, '2026-12-15', 'lunch', 9001, 1, 'cancelled') $$,
   '23514', null, 'un statut de repas inconnu est refusé');
 select throws_ok(
   $$ insert into public.meals (plan_id, date, meal_type, recipe_id, servings) values (8001, '2026-12-15', 'lunch', 9001, 0) $$,

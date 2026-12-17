@@ -49,9 +49,14 @@ export function mealKcal(
   return values ? values.kcal / recipeServings * servings : null;
 }
 
+/** `true` si un repas compte dans le total du jour : ni remplacé ni sauté (JAF-23). */
+export function countsInDay(status: string): boolean {
+  return status !== "replaced" && status !== "skipped";
+}
+
 /**
- * Calories du repas `mealId` et des AUTRES repas du même jour (hors repas remplacés), ou `null`
- * si l'une d'elles n'est pas calculable.
+ * Calories du repas `mealId` et des AUTRES repas du même jour (hors repas remplacés ou sautés),
+ * ou `null` si l'une d'elles n'est pas calculable.
  */
 export function dayKcalAround(
   planMeals: readonly PlanMealRecord[],
@@ -61,7 +66,7 @@ export function dayKcalAround(
   const replacedKcal = mealKcal(meal, foods);
   let otherDayKcal: number | null = 0;
   for (const m of planMeals) {
-    if (m.id === meal.id || m.date !== meal.date || m.status === "replaced") continue;
+    if (m.id === meal.id || m.date !== meal.date || !countsInDay(m.status)) continue;
     const kcal = mealKcal(m, foods);
     otherDayKcal = kcal === null || otherDayKcal === null ? null : otherDayKcal + kcal;
   }

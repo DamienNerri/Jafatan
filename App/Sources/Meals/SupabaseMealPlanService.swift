@@ -36,8 +36,9 @@ final class SupabaseMealPlanService: MealPlanService {
         let meals: [PlannedMeal]
     }
 
-    private static let planColumns = "id,start_date,days,meals(id,date,meal_type,recipe_id,servings,status)"
+    private static let planColumns = "id,start_date,days,meals(id,date,meal_type,recipe_id,servings,status,planned_servings)"
     private static let recipeColumns = "id,title,servings,duration_minutes,steps,recipe_ingredients(food_id,quantity,unit)"
+    private static let logColumns = "meal_id,kcal,protein_g,carbs_g,fat_g"
     private static let foodColumns =
         "id,name,aisle,kcal_per_100g,protein_g_per_100g,carbs_g_per_100g,fat_g_per_100g,unit_weight_g,density_g_per_ml"
 
@@ -95,6 +96,18 @@ final class SupabaseMealPlanService: MealPlanService {
                     .value
             }
 
+            // Entrées du journal des repas du plan (ce qui a vraiment été mangé, JAF-23).
+            let mealIds = row.meals.compactMap(\.id).sorted()
+            var logs: [MealLogRecord] = []
+            if !mealIds.isEmpty {
+                logs = try await client
+                    .from("meal_logs")
+                    .select(Self.logColumns)
+                    .in("meal_id", values: mealIds)
+                    .execute()
+                    .value
+            }
+
             return StoredMealPlan(
                 id: row.id,
                 startDate: row.start_date,
@@ -102,7 +115,8 @@ final class SupabaseMealPlanService: MealPlanService {
                 // Ordre stable : un repas de remplacement suit le repas qu'il remplace.
                 meals: row.meals.sorted { ($0.id ?? 0) < ($1.id ?? 0) },
                 recipes: recipes,
-                foods: foods
+                foods: foods,
+                logs: logs
             )
         } catch {
             throw Self.isNetworkError(error) ? MealPlanServiceError.network : MealPlanServiceError.unknown

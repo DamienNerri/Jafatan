@@ -3,13 +3,14 @@ import JafatanCore
 
 /// Ligne d'un repas : type, titre de la recette, kcal et macros calculés en code.
 /// Un tap ouvre le détail de la recette ; un appui long sur un repas prévu propose
-/// « Propose-moi autre chose » et « Mettre une recette favorite ».
+/// « Noter ce repas », « Propose-moi autre chose » et « Mettre une recette favorite ».
 struct MealRowView: View {
     let row: MealRowModel
     let plan: StoredMealPlan
     @ObservedObject var viewModel: MealPlanViewModel
     var favorites: FavoritesViewModel?
     @State private var isPickingFavorite = false
+    @State private var isLogging = false
 
     static let replaceTitle = "Propose-moi autre chose"
     static let favoriteTitle = "Mettre une recette favorite"
@@ -30,6 +31,14 @@ struct MealRowView: View {
             }
         }
         .contextMenu {
+            if row.canLog {
+                Button {
+                    isLogging = true
+                } label: {
+                    Label(MealLogView.title, systemImage: "checkmark.circle")
+                }
+                .disabled(viewModel.isBusyWithMeal)
+            }
             if row.canReplace {
                 Button {
                     Task { await viewModel.replace(row) }
@@ -48,6 +57,11 @@ struct MealRowView: View {
             }
         }
         .accessibilityActions {
+            if row.canLog && !viewModel.isBusyWithMeal {
+                Button(MealLogView.title) {
+                    isLogging = true
+                }
+            }
             if row.canReplace && !viewModel.isBusyWithMeal {
                 Button(Self.replaceTitle) {
                     Task { await viewModel.replace(row) }
@@ -64,6 +78,11 @@ struct MealRowView: View {
                 FavoritePickerSheet(row: row, mealPlan: viewModel, favorites: favorites)
             }
         }
+        .sheet(isPresented: $isLogging) {
+            if let logModel = viewModel.logViewModel(for: row, favorites: favorites?.favorites) {
+                MealLogView(viewModel: logModel)
+            }
+        }
     }
 
     private func content(showChevron: Bool) -> some View {
@@ -73,10 +92,15 @@ struct MealRowView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
                 Text(row.title)
-                    .strikethrough(row.isReplaced)
+                    .strikethrough(row.isReplaced || row.isSkipped)
                     .font(.headline)
                     .foregroundStyle(Color.jafTextPrimary)
                     .multilineTextAlignment(.leading)
+                if let status = row.statusText {
+                    Text(status)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(row.isEaten ? Color.jafSuccess : Color.jafTextSecondary)
+                }
                 if let values = row.values {
                     MacrosLine(values: values)
                 } else {
@@ -90,7 +114,7 @@ struct MealRowView: View {
                 ProgressView()
                     .tint(Color.accentColor)
                     .accessibilityLabel("On te cherche une autre recette…")
-            } else if let values = row.values {
+            } else if !row.isSkipped, let values = row.values {
                 Text(MealPlanViewModel.kcalText(values))
                     .font(.jafNumber(.subheadline))
                     .foregroundStyle(Color.jafTextPrimary)

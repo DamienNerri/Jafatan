@@ -11,6 +11,18 @@ struct MealRowModel: Identifiable, Equatable {
 
     var title: String { recipe?.title ?? "Recette introuvable" }
     var isReplaced: Bool { meal.status == .replaced }
+    var isEaten: Bool { meal.status == .eaten }
+    var isSkipped: Bool { meal.status == .skipped }
+    /// `true` si l'action « Noter ce repas » est proposée sur cette ligne.
+    var canLog: Bool { meal.isLoggable }
+    /// Statut affiché sous le titre (« Mangé », « Sauté »), sinon `nil`.
+    var statusText: String? {
+        switch meal.status {
+        case .eaten: return "Mangé ✓"
+        case .skipped: return "Sauté"
+        case .planned, .replaced: return nil
+        }
+    }
     /// `true` si l'action « Propose-moi autre chose » (ou « Mettre une recette favorite ») est
     /// proposée sur cette ligne.
     var canReplace: Bool { meal.isReplaceable }
@@ -52,6 +64,8 @@ final class MealPlanViewModel: ObservableObject {
     @Published private(set) var replacingMealId: Int?
     /// Identifiant du repas sur lequel une recette favorite est en cours de placement, sinon `nil`.
     @Published private(set) var placingMealId: Int?
+    /// Message bienveillant affiché après avoir noté un repas (JAF-23), sinon `nil`.
+    @Published private(set) var logMessage: String?
     @Published private(set) var errorMessage: String?
     /// `true` quand le serveur n'a pas pu être joint et que le plan affiché vient du cache.
     @Published private(set) var isOffline = false
@@ -59,6 +73,7 @@ final class MealPlanViewModel: ObservableObject {
 
     private let service: MealPlanService?
     private let favoritesService: FavoritesService?
+    private let mealLogService: MealLogService?
     private let store: MealPlanStore
     private let ownerId: UUID
     private let now: () -> Date
@@ -72,6 +87,7 @@ final class MealPlanViewModel: ObservableObject {
         service: MealPlanService?,
         store: MealPlanStore,
         favoritesService: FavoritesService? = nil,
+        mealLogService: MealLogService? = nil,
         now: @escaping () -> Date = Date.init,
         timeZone: TimeZone = .current,
         onNeedFoodPreferences: @escaping (String) -> Void = { _ in }
@@ -80,6 +96,7 @@ final class MealPlanViewModel: ObservableObject {
         self.ownerId = ownerId
         self.service = service
         self.favoritesService = favoritesService
+        self.mealLogService = mealLogService
         self.store = store
         self.now = now
         self.timeZone = timeZone
@@ -245,6 +262,43 @@ final class MealPlanViewModel: ObservableObject {
         return true
     }
 
+    // MARK: - Noter un repas (JAF-23)
+
+    /// État de la feuille « Noter ce repas » pour cette ligne, ou `nil` si le repas n'est pas prévu.
+    func logViewModel(for row: MealRowModel, favorites: FavoriteRecipes?) -> MealLogViewModel? {
+        guard let plan, row.canLog else { return nil }
+        return MealLogViewModel(
+            meal: row.meal,
+            mealTitle: row.title,
+            plan: plan,
+            favorites: favorites,
+            service: mealLogService,
+            targetKcal: Double(targetCalories),
+            floorKcal: floorCalories,
+            onLogged: { [weak self] message in await self?.didLog(message: message) }
+        )
+    }
+
+    /// Après un repas noté : affiche le message et relit le plan (repas mangé ou sauté, portions
+    /// ajustées). Sans réseau à ce moment-là, le plan sera relu au prochain chargement.
+    func didLog(message: String) async {
+        logMessage = message
+        errorMessage = nil
+        guard let service else { return }
+        do {
+            if let latest = try await service.latestPlan() {
+                show(latest)
+            }
+            isOffline = false
+        } catch {
+            isOffline = (error as? MealPlanServiceError) == .network
+        }
+    }
+
+    func dismissLogMessage() {
+        logMessage = nil
+    }
+
     func dismissError() {
         errorMessage = nil
     }
@@ -275,7 +329,7 @@ final class MealPlanViewModel: ObservableObject {
                 id: index,
                 meal: meal,
                 recipe: plan.recipe(id: meal.recipeId),
-                values: try? MealPlanCalculator.values(of: meal, in: plan)
+                values: Self.rowValues(of: meal, in: plan)
             )
         }
         return DayModel(
@@ -284,6 +338,15 @@ final class MealPlanViewModel: ObservableObject {
             meals: rows,
             total: try? MealPlanCalculator.dayTotal(day, in: plan)
         )
+    }
+
+    /// Valeurs affichées sur une ligne : pour un repas mangé, ce qui a vraiment été mangé (journal) ;
+    /// sinon les valeurs prévues. Calculées en code.
+    static func rowValues(of meal: PlannedMeal, in plan: StoredMealPlan) -> NutritionValues? {
+        if meal.status == .eaten {
+            return try? MealPlanCalculator.countedValues(of: meal, in: plan)
+        }
+        return try? MealPlanCalculator.values(of: meal, in: plan)
     }
 
     /// Texte « total vs cible » du jour, par exemple « 1 850 / 1 900 kcal ».
