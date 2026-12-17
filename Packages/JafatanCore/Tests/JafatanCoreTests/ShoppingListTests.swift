@@ -314,8 +314,36 @@ final class MealPlanTests: XCTestCase {
          "recipe_id": 12, "servings": 1.5, "status": "replaced"}
         """.data(using: .utf8)!
         let meal = try JSONDecoder().decode(PlannedMeal.self, from: json)
-        XCTAssertEqual(meal, PlannedMeal(date: PlanDay(string: "2026-12-16")!, mealType: .dinner,
+        XCTAssertEqual(meal, PlannedMeal(id: 7, date: PlanDay(string: "2026-12-16")!, mealType: .dinner,
                                          recipeId: 12, servings: 1.5, status: .replaced))
+    }
+
+    func testPlannedMealWithoutIdStillDecodes() throws {
+        // Plan mis en cache avant JAF-21 : pas d'identifiant de repas.
+        let json = """
+        {"date": "2026-12-16", "meal_type": "lunch", "recipe_id": 12, "servings": 1, "status": "planned"}
+        """.data(using: .utf8)!
+        let meal = try JSONDecoder().decode(PlannedMeal.self, from: json)
+        XCTAssertNil(meal.id)
+        XCTAssertEqual(meal.mealType, .lunch)
+        XCTAssertFalse(meal.isReplaceable)
+    }
+
+    func testPlannedMealRoundTripKeepsId() throws {
+        let meal = PlannedMeal(id: 42, date: PlanDay(string: "2027-01-05")!, mealType: .lunch, recipeId: 3, servings: 1)
+        let data = try JSONEncoder().encode(meal)
+        XCTAssertEqual(try JSONDecoder().decode(PlannedMeal.self, from: data), meal)
+        XCTAssertEqual(try JSONDecoder().decode(PlannedMeal.self, from: data).id, 42)
+    }
+
+    func testOnlyPlannedMealsWithIdAreReplaceable() {
+        let day = PlanDay(string: "2027-01-05")!
+        XCTAssertTrue(PlannedMeal(id: 1, date: day, mealType: .lunch, recipeId: 3, servings: 1).isReplaceable)
+        XCTAssertFalse(PlannedMeal(date: day, mealType: .lunch, recipeId: 3, servings: 1).isReplaceable)
+        XCTAssertFalse(PlannedMeal(id: 1, date: day, mealType: .lunch, recipeId: 3, servings: 1,
+                                   status: .replaced).isReplaceable)
+        XCTAssertFalse(PlannedMeal(id: 1, date: day, mealType: .lunch, recipeId: 3, servings: 1,
+                                   status: .eaten).isReplaceable)
     }
 
     func testPlannedMealRejectsInvalidDate() {

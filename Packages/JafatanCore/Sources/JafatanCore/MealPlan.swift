@@ -114,6 +114,9 @@ public enum MealStatus: String, Codable, CaseIterable, Sendable {
 
 /// Un repas d'un plan (table `meals`).
 public struct PlannedMeal: Codable, Equatable, Sendable {
+    /// Identifiant de la ligne `meals` (nécessaire pour la remplacer). Facultatif : un plan mis en
+    /// cache avant JAF-21 n'en a pas et se décode toujours.
+    public let id: Int?
     public let date: PlanDay
     public let mealType: MealType
     public let recipeId: Int
@@ -121,7 +124,15 @@ public struct PlannedMeal: Codable, Equatable, Sendable {
     public let servings: Double
     public let status: MealStatus
 
-    public init(date: PlanDay, mealType: MealType, recipeId: Int, servings: Double, status: MealStatus = .planned) {
+    public init(
+        id: Int? = nil,
+        date: PlanDay,
+        mealType: MealType,
+        recipeId: Int,
+        servings: Double,
+        status: MealStatus = .planned
+    ) {
+        self.id = id
         self.date = date
         self.mealType = mealType
         self.recipeId = recipeId
@@ -130,10 +141,26 @@ public struct PlannedMeal: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case id
         case date
         case mealType = "meal_type"
         case recipeId = "recipe_id"
         case servings
         case status
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(Int.self, forKey: .id)
+        date = try container.decode(PlanDay.self, forKey: .date)
+        mealType = try container.decode(MealType.self, forKey: .mealType)
+        recipeId = try container.decode(Int.self, forKey: .recipeId)
+        servings = try container.decode(Double.self, forKey: .servings)
+        status = try container.decode(MealStatus.self, forKey: .status)
+    }
+
+    /// `true` si ce repas peut être remplacé (« Propose-moi autre chose ») : prévu et identifié.
+    public var isReplaceable: Bool {
+        id != nil && status == .planned
     }
 }

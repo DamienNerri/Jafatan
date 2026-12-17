@@ -177,59 +177,7 @@ export function checkPlan(draft: MealPlanDraft, ctx: PlanContext): CheckResult {
       add("structure", `${label} : clé en double.`);
     }
     keys.add(r.key);
-    if (r.title === "" || r.title.length > LIMITS.titleMaxLength) {
-      add("structure", `${label} : titre vide ou trop long.`);
-    }
-    if (!isIntIn(r.servings, LIMITS.servings)) {
-      add("structure", `${label} : portions hors bornes (1 à ${LIMITS.servings.max}).`);
-    }
-    if (!Number.isInteger(r.duration_minutes) || r.duration_minutes < 1) {
-      add("structure", `${label} : durée invalide.`);
-    } else if (r.duration_minutes > ctx.maxCookingMinutes) {
-      add(
-        "duration",
-        `${label} : ${r.duration_minutes} min, plus que le temps maximum (${ctx.maxCookingMinutes} min).`,
-      );
-    }
-    if (
-      r.ingredients.length < LIMITS.ingredients.min || r.ingredients.length > LIMITS.ingredients.max
-    ) {
-      add("structure", `${label} : nombre d'ingrédients hors bornes.`);
-    }
-    for (const ing of r.ingredients) {
-      if (ing.unit !== "g") add("structure", `${label} : unité autre que « g ».`);
-      if (
-        !Number.isFinite(ing.quantity) || ing.quantity <= 0 || ing.quantity > LIMITS.quantityG.max
-      ) {
-        add("structure", `${label} : quantité invalide pour l'aliment ${ing.food_id}.`);
-      }
-      const food = ctx.foods.get(ing.food_id) ?? ctx.allFoods?.get(ing.food_id);
-      if (!food) {
-        add("unknown_food", `${label} : aliment ${ing.food_id} inconnu.`);
-        continue;
-      }
-      const reasons = exclusionReasons(food, ctx.rules);
-      if (reasons.length === 0 && !ctx.foods.has(food.id)) {
-        reasons.push("absent de la liste des aliments autorisés");
-      }
-      if (reasons.length > 0) {
-        add(
-          "forbidden_food",
-          `${label} : aliment ${food.id} (${food.name}) interdit : ${reasons.join(" ; ")}.`,
-        );
-      }
-    }
-    if (r.steps.length < LIMITS.steps.min || r.steps.length > LIMITS.steps.max) {
-      add("structure", `${label} : nombre d'étapes hors bornes.`);
-    }
-    for (const s of r.steps) {
-      if (s.text === "" || s.text.length > LIMITS.stepMaxLength) {
-        add("structure", `${label} : étape vide ou trop longue.`);
-      }
-      if (s.timer_seconds !== undefined && !isIntIn(s.timer_seconds, LIMITS.timerSeconds)) {
-        add("structure", `${label} : minuteur invalide.`);
-      }
-    }
+    problems.push(...checkRecipe(r, ctx));
   }
 
   // --- Jours et repas ---------------------------------------------------------------------
@@ -285,6 +233,169 @@ export function checkPlan(draft: MealPlanDraft, ctx: PlanContext): CheckResult {
     }
   }
   return { problems, dayTotals: totals ?? [] };
+}
+
+/** Contexte d'un contrôle de recette (sous-ensemble de `PlanContext`). */
+export type RecipeContext = Pick<PlanContext, "maxCookingMinutes" | "foods" | "allFoods" | "rules">;
+
+/**
+ * Contrôle d'UNE recette : titre, portions, durée, ingrédients (catalogue filtré, allergènes,
+ * régime, aliments refusés revérifiés avec `classify.ts`), étapes. Utilisé par `checkPlan` et
+ * `checkReplacement`.
+ */
+export function checkRecipe(
+  r: PlanRecipe,
+  ctx: RecipeContext,
+  label = `Recette « ${r.key} »`,
+): Problem[] {
+  const problems: Problem[] = [];
+  const add = (kind: ProblemKind, message: string) => problems.push({ kind, message });
+  if (r.title === "" || r.title.length > LIMITS.titleMaxLength) {
+    add("structure", `${label} : titre vide ou trop long.`);
+  }
+  if (!isIntIn(r.servings, LIMITS.servings)) {
+    add("structure", `${label} : portions hors bornes (1 à ${LIMITS.servings.max}).`);
+  }
+  if (!Number.isInteger(r.duration_minutes) || r.duration_minutes < 1) {
+    add("structure", `${label} : durée invalide.`);
+  } else if (r.duration_minutes > ctx.maxCookingMinutes) {
+    add(
+      "duration",
+      `${label} : ${r.duration_minutes} min, plus que le temps maximum (${ctx.maxCookingMinutes} min).`,
+    );
+  }
+  if (
+    r.ingredients.length < LIMITS.ingredients.min || r.ingredients.length > LIMITS.ingredients.max
+  ) {
+    add("structure", `${label} : nombre d'ingrédients hors bornes.`);
+  }
+  for (const ing of r.ingredients) {
+    if (ing.unit !== "g") add("structure", `${label} : unité autre que « g ».`);
+    if (
+      !Number.isFinite(ing.quantity) || ing.quantity <= 0 || ing.quantity > LIMITS.quantityG.max
+    ) {
+      add("structure", `${label} : quantité invalide pour l'aliment ${ing.food_id}.`);
+    }
+    const food = ctx.foods.get(ing.food_id) ?? ctx.allFoods?.get(ing.food_id);
+    if (!food) {
+      add("unknown_food", `${label} : aliment ${ing.food_id} inconnu.`);
+      continue;
+    }
+    const reasons = exclusionReasons(food, ctx.rules);
+    if (reasons.length === 0 && !ctx.foods.has(food.id)) {
+      reasons.push("absent de la liste des aliments autorisés");
+    }
+    if (reasons.length > 0) {
+      add(
+        "forbidden_food",
+        `${label} : aliment ${food.id} (${food.name}) interdit : ${reasons.join(" ; ")}.`,
+      );
+    }
+  }
+  if (r.steps.length < LIMITS.steps.min || r.steps.length > LIMITS.steps.max) {
+    add("structure", `${label} : nombre d'étapes hors bornes.`);
+  }
+  for (const s of r.steps) {
+    if (s.text === "" || s.text.length > LIMITS.stepMaxLength) {
+      add("structure", `${label} : étape vide ou trop longue.`);
+    }
+    if (s.timer_seconds !== undefined && !isIntIn(s.timer_seconds, LIMITS.timerSeconds)) {
+      add("structure", `${label} : minuteur invalide.`);
+    }
+  }
+  return problems;
+}
+
+/** Tolérance autour des calories du repas remplacé (JAF-21). */
+export const REPLACEMENT_TOLERANCE = 0.10;
+
+export interface ReplacementContext extends RecipeContext {
+  /** Cible calorique journalière calculée par `targets.ts`. */
+  readonly targetKcal: number;
+  /** Plancher journalier (`dailyCalorieFloor`) : jamais franchi. */
+  readonly floorKcal: number;
+  /** Calories du repas remplacé (recalculées en code). */
+  readonly replacedKcal: number;
+  /** Calories des autres repas du même jour (hors repas remplacés et hors repas à remplacer). */
+  readonly otherDayKcal: number;
+  /** Titres des recettes déjà présentes dans le plan (à ne pas reproposer). */
+  readonly planTitles: readonly string[];
+}
+
+export interface ReplacementCheck {
+  readonly problems: Problem[];
+  /** Calories du nouveau repas (si calculables). */
+  readonly kcal: number | null;
+}
+
+/**
+ * Fenêtre calorique autorisée pour le nouveau repas : ± 10 % du repas remplacé, ET de quoi garder
+ * le total du jour dans `dailyBounds` (donc jamais sous le plancher). `null` si elle est vide.
+ */
+export function replacementWindow(ctx: ReplacementContext): { min: number; max: number } | null {
+  const day = dailyBounds(ctx);
+  const min = Math.max(ctx.replacedKcal * (1 - REPLACEMENT_TOLERANCE), day.min - ctx.otherDayKcal);
+  const max = Math.min(ctx.replacedKcal * (1 + REPLACEMENT_TOLERANCE), day.max - ctx.otherDayKcal);
+  return min <= max && max > 0 ? { min, max } : null;
+}
+
+/** Contrôle EN CODE d'une recette de remplacement et des portions mangées. */
+export function checkReplacement(
+  recipe: PlanRecipe,
+  servings: number,
+  ctx: ReplacementContext,
+): ReplacementCheck {
+  const label = "Recette proposée";
+  const problems = checkRecipe(recipe, ctx, label);
+  const add = (kind: ProblemKind, message: string) => problems.push({ kind, message });
+
+  if (
+    !Number.isFinite(servings) || servings < LIMITS.mealServings.min ||
+    servings > LIMITS.mealServings.max
+  ) {
+    add("structure", `${label} : portions du repas hors bornes (0,25 à 4).`);
+  }
+  const title = normalizeTitle(recipe.title);
+  if (title !== "" && ctx.planTitles.some((t) => normalizeTitle(t) === title)) {
+    add("structure", `${label} : cette recette est déjà dans le plan de la semaine.`);
+  }
+
+  const blocking = problems.some((p) => p.kind !== "calories" && p.kind !== "duration");
+  const values = blocking || !(recipe.servings > 0) ? null : recipeValues(recipe, ctx.foods);
+  const kcal = values ? values.kcal / recipe.servings * servings : null;
+  if (kcal !== null) {
+    const mealMin = ctx.replacedKcal * (1 - REPLACEMENT_TOLERANCE);
+    const mealMax = ctx.replacedKcal * (1 + REPLACEMENT_TOLERANCE);
+    if (kcal < mealMin || kcal > mealMax) {
+      add(
+        "calories",
+        `${label} : ${Math.round(kcal)} kcal calculées, attendu entre ${Math.ceil(mealMin)} et ${
+          Math.floor(mealMax)
+        } kcal (± 10 % du repas remplacé).`,
+      );
+    }
+    const { min, max } = dailyBounds(ctx);
+    const dayKcal = ctx.otherDayKcal + kcal;
+    if (dayKcal < min || dayKcal > max) {
+      add(
+        "calories",
+        `${label} : le jour totaliserait ${Math.round(dayKcal)} kcal, attendu entre ${
+          Math.ceil(min)
+        } et ${Math.floor(max)} kcal (jamais sous ${Math.round(ctx.floorKcal)} kcal).`,
+      );
+    }
+  }
+  return { problems, kcal };
+}
+
+/** Titre comparable : minuscules, sans accents, espaces réduits. */
+export function normalizeTitle(title: string): string {
+  return title
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function isIntIn(value: number, range: { min: number; max: number }): boolean {

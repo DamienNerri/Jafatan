@@ -1,4 +1,4 @@
-// Format JSON d'un plan de repas produit par l'IA (réutilisable par JAF-21).
+// Format JSON d'un plan de repas produit par l'IA, et d'une recette de remplacement (JAF-21).
 //
 // Sortie compacte pour l'offre gratuite : les recettes sont listées une fois (`recipes`) et
 // référencées par leur clé dans les jours (`days`) ; une recette peut revenir (batch cooking).
@@ -46,6 +46,36 @@ export interface MealPlanDraft {
   days: PlanDay[];
 }
 
+const RECIPE_PROPERTIES: Record<string, JSONSchema> = {
+  title: { type: "string" },
+  servings: { type: "integer" },
+  duration_minutes: { type: "integer" },
+  ingredients: {
+    type: "array",
+    items: {
+      type: "object",
+      required: ["food_id", "quantity", "unit"],
+      properties: {
+        food_id: { type: "integer" },
+        quantity: { type: "number" },
+        unit: { type: "string", enum: ["g"] },
+      },
+    },
+  },
+  steps: {
+    type: "array",
+    items: {
+      type: "object",
+      required: ["text"],
+      properties: {
+        text: { type: "string" },
+        timer_seconds: { type: "integer" },
+      },
+    },
+  },
+};
+const RECIPE_REQUIRED = ["title", "servings", "duration_minutes", "ingredients", "steps"];
+
 export const MEAL_PLAN_SCHEMA: JSONSchema = {
   type: "object",
   required: ["recipes", "days"],
@@ -54,36 +84,8 @@ export const MEAL_PLAN_SCHEMA: JSONSchema = {
       type: "array",
       items: {
         type: "object",
-        required: ["key", "title", "servings", "duration_minutes", "ingredients", "steps"],
-        properties: {
-          key: { type: "string" },
-          title: { type: "string" },
-          servings: { type: "integer" },
-          duration_minutes: { type: "integer" },
-          ingredients: {
-            type: "array",
-            items: {
-              type: "object",
-              required: ["food_id", "quantity", "unit"],
-              properties: {
-                food_id: { type: "integer" },
-                quantity: { type: "number" },
-                unit: { type: "string", enum: ["g"] },
-              },
-            },
-          },
-          steps: {
-            type: "array",
-            items: {
-              type: "object",
-              required: ["text"],
-              properties: {
-                text: { type: "string" },
-                timer_seconds: { type: "integer" },
-              },
-            },
-          },
-        },
+        required: ["key", ...RECIPE_REQUIRED],
+        properties: { key: { type: "string" }, ...RECIPE_PROPERTIES },
       },
     },
     days: {
@@ -111,28 +113,41 @@ export const MEAL_PLAN_SCHEMA: JSONSchema = {
   },
 };
 
+/** Recette de remplacement d'un repas (JAF-21) : une recette (sans clé) et les portions mangées. */
+export interface ReplacementDraft {
+  recipe: Omit<PlanRecipe, "key">;
+  servings: number;
+}
+
+export const REPLACE_MEAL_SCHEMA: JSONSchema = {
+  type: "object",
+  required: ["recipe", "servings"],
+  properties: {
+    recipe: { type: "object", required: RECIPE_REQUIRED, properties: RECIPE_PROPERTIES },
+    servings: { type: "number" },
+  },
+};
+
+/** Clé interne donnée à la recette de remplacement (jamais envoyée à l'IA ni enregistrée). */
+export const REPLACEMENT_KEY = "remplacement";
+
+/** Copie normalisée d'une recette de remplacement (mêmes règles que `normalizeDraft`). */
+export function normalizeReplacement(
+  draft: ReplacementDraft,
+): { recipe: PlanRecipe; servings: number } {
+  return {
+    recipe: normalizeRecipe({ ...draft.recipe, key: REPLACEMENT_KEY }),
+    servings: round2(draft.servings),
+  };
+}
+
 /**
  * Copie normalisée : textes sans espaces autour, quantités et portions arrondies à 2 décimales
  * comme les colonnes `numeric(8,2)` et `numeric(4,2)` (la valeur contrôlée = la valeur enregistrée).
  */
 export function normalizeDraft(draft: MealPlanDraft): MealPlanDraft {
   return {
-    recipes: draft.recipes.map((r) => ({
-      key: r.key.trim(),
-      title: r.title.trim(),
-      servings: r.servings,
-      duration_minutes: r.duration_minutes,
-      ingredients: r.ingredients.map((i) => ({
-        food_id: i.food_id,
-        quantity: round2(i.quantity),
-        unit: i.unit,
-      })),
-      steps: r.steps.map((s) =>
-        s.timer_seconds === undefined
-          ? { text: s.text.trim() }
-          : { text: s.text.trim(), timer_seconds: s.timer_seconds }
-      ),
-    })),
+    recipes: draft.recipes.map(normalizeRecipe),
     days: draft.days.map((d) => ({
       date: d.date.trim(),
       meals: d.meals.map((m) => ({
@@ -141,6 +156,26 @@ export function normalizeDraft(draft: MealPlanDraft): MealPlanDraft {
         servings: round2(m.servings),
       })),
     })),
+  };
+}
+
+/** Recette normalisée : textes sans espaces autour, quantités arrondies à 2 décimales. */
+export function normalizeRecipe(r: PlanRecipe): PlanRecipe {
+  return {
+    key: r.key.trim(),
+    title: r.title.trim(),
+    servings: r.servings,
+    duration_minutes: r.duration_minutes,
+    ingredients: r.ingredients.map((i) => ({
+      food_id: i.food_id,
+      quantity: round2(i.quantity),
+      unit: i.unit,
+    })),
+    steps: r.steps.map((s) =>
+      s.timer_seconds === undefined
+        ? { text: s.text.trim() }
+        : { text: s.text.trim(), timer_seconds: s.timer_seconds }
+    ),
   };
 }
 

@@ -18,19 +18,19 @@ export const MEAL_PLAN_PROMPT_VERSION = "meal-plan.v1";
 export const DATA_BLOCK_START = "<<<DONNEES_UTILISATEUR";
 export const DATA_BLOCK_END = "DONNEES_UTILISATEUR>>>";
 
-const GOAL_LABELS = { loseWeight: "perte de poids", gainMass: "prise de masse" } as const;
-const DIET_LABELS: Record<Diet, string> = {
+export const GOAL_LABELS = { loseWeight: "perte de poids", gainMass: "prise de masse" } as const;
+export const DIET_LABELS: Record<Diet, string> = {
   omnivore: "omnivore",
   vegetarian: "végétarien",
   vegan: "végan",
   pescatarian: "pescétarien",
 };
-const BUDGET_LABELS: Record<Budget, string> = {
+export const BUDGET_LABELS: Record<Budget, string> = {
   tight: "serré",
   normal: "normal",
   generous: "confortable",
 };
-const ALLERGEN_LABELS: Record<Allergen, string> = {
+export const ALLERGEN_LABELS: Record<Allergen, string> = {
   gluten: "gluten",
   crustaceans: "crustacés",
   eggs: "œufs",
@@ -46,7 +46,7 @@ const ALLERGEN_LABELS: Record<Allergen, string> = {
   lupin: "lupin",
   molluscs: "mollusques",
 };
-const MEAL_LABELS = {
+export const MEAL_LABELS = {
   breakfast: "petit-déjeuner",
   lunch: "déjeuner",
   dinner: "dîner",
@@ -85,15 +85,20 @@ export function dataBlock(data: unknown): string {
   return `${DATA_BLOCK_START}\n${json}\n${DATA_BLOCK_END}`;
 }
 
-export function buildMealPlanPrompt(input: MealPlanPromptInput): string {
-  const t = input.targets;
-  const catalog = input.catalog
+/** Catalogue au format `food_id|nom|kcal|protéines|glucides|lipides` (valeurs pour 100 g). */
+export function catalogLines(catalog: readonly CatalogFood[]): string {
+  return catalog
     .map((f) =>
       `${f.id}|${f.name}|${round1(f.kcalPer100g)}|${round1(f.proteinGPer100g)}|${
         round1(f.carbsGPer100g)
       }|${round1(f.fatGPer100g)}`
     )
     .join("\n");
+}
+
+export function buildMealPlanPrompt(input: MealPlanPromptInput): string {
+  const t = input.targets;
+  const catalog = catalogLines(input.catalog);
   const allergens = input.allergens.length === 0
     ? "aucun allergène coché"
     : input.allergens.map((a) => ALLERGEN_LABELS[a]).join(", ");
