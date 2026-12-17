@@ -81,7 +81,7 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(fruit["protein"], Decimal("0.00"))  # &lt; 0,2
         self.assertEqual(fruit["carbs"], Decimal("12.35"))  # arrondi à l'échelle numeric(5,2)
         self.assertEqual(fruit["kcal"], Decimal("52.4"))  # arrondi à l'échelle numeric(6,1)
-        self.assertEqual(excluded, [(103, "Aliment incomplet", ["protéines"])])
+        self.assertEqual(excluded, [(103, "Aliment incomplet", ["protéines : valeur absente"])])
 
     def test_sql_content(self):
         sql, _, _ = self.run_generate()
@@ -96,6 +96,14 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(body.count(";"), 1, "un seul « ; » : celui de fin d'instruction")
         for word in ("update", "delete", "drop", "truncate"):
             self.assertNotIn(word, body.lower())
+
+    def test_out_of_bounds_is_excluded(self):
+        data = fixture_zip()
+        tables = ciqual.Tables({URL: data})
+        tables.values[101]["kcal"] = "901,0"
+        rows, excluded = ciqual.build_rows(tables, ciqual.read_selection(SELECTION), min_foods=1)
+        self.assertEqual([r["alim_code"] for r in rows], [102])
+        self.assertEqual(excluded[0], (101, "Légume de test, cru", ["énergie : 901.0 hors des bornes de la table (0 à 900)"]))
 
     def test_deterministic(self):
         first, _, _ = self.run_generate()

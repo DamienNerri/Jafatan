@@ -266,7 +266,10 @@ def _optional_positive(text: str | None, scale: Decimal, line: int) -> Decimal |
 
 
 def build_rows(tables: Tables, selection: list[dict[str, object]], min_foods: int = MIN_FOODS):
-    """Renvoie (lignes retenues triées par alim_code, aliments écartés faute de valeur)."""
+    """Renvoie (lignes retenues triées par alim_code, aliments écartés avec leurs raisons).
+
+    Écarté : valeur absente, ou valeur hors des bornes des contraintes de public.foods
+    (ex. une huile à 901 kcal pour 100 g alors que la colonne accepte 0 à 900)."""
     unknown = sorted(s["alim_code"] for s in selection if s["alim_code"] not in tables.alims)
     if unknown:
         raise CiqualError(f"alim_code absents du fichier Ciqual : {', '.join(map(str, unknown))}")
@@ -277,18 +280,19 @@ def build_rows(tables: Tables, selection: list[dict[str, object]], min_foods: in
         if not name:
             raise CiqualError(f"Aliment {code} sans nom dans le fichier Ciqual")
         raw = tables.values.get(code, {})
-        values, missing = {}, []
+        values, reasons = {}, []
         for key in CONSTITUENTS:
             value = parse_value(raw.get(key))
             if value is None:
-                missing.append(CONSTITUENT_LABELS_FR[key])
+                reasons.append(f"{CONSTITUENT_LABELS_FR[key]} : valeur absente")
                 continue
             value = value.quantize(SCALES[key], rounding=ROUND_HALF_UP)
             if not Decimal(0) <= value <= BOUNDS[key]:
-                raise CiqualError(f"Aliment {code} : {CONSTITUENT_LABELS_FR[key]} hors bornes ({value})")
+                reasons.append(f"{CONSTITUENT_LABELS_FR[key]} : {value} hors des bornes de la table (0 à {BOUNDS[key]})")
+                continue
             values[key] = value
-        if missing:
-            excluded.append((code, name, missing))
+        if reasons:
+            excluded.append((code, name, reasons))
             continue
         rows.append({**sel, "name": name, **values})
     if len(rows) < min_foods:
@@ -323,14 +327,14 @@ def render_migration(source: dict, rows: list[dict], excluded: list) -> str:
     lines += [
         "-- Licence ouverte Etalab 2.0 : redistribution autorisée avec mention de la source (ANSES, table Ciqual).",
         "-- Valeurs pour 100 g lues dans le fichier officiel, jamais saisies à la main ni générées par une IA.",
-        "-- Règles : « traces » ou « < x » → 0 ; valeur absente → aliment écarté.",
+        "-- Règles : « traces » ou « < x » → 0 ; valeur absente ou hors des bornes de la table → aliment écarté.",
         "-- Rayon, poids unitaire et densité : hors Ciqual, voir supabase/README.md.",
         f"-- Aliments retenus : {len(rows)}.",
     ]
     if excluded:
-        lines.append("-- Aliments écartés (valeur absente) :")
-        for code, name, missing in excluded:
-            lines.append(f"--   {code} {name} ({', '.join(missing)})")
+        lines.append("-- Aliments de la sélection écartés :")
+        for code, name, reasons in excluded:
+            lines.append(f"--   {code} {name} ({' ; '.join(reasons)})")
     lines += [
         "-- Insertion idempotente et non destructive : un aliment déjà présent n'est pas modifié.",
         "",
@@ -576,8 +580,8 @@ def generate_from_network() -> None:
     sql, rows, excluded = generate(source, downloaded, SELECTION_CSV.read_text(encoding="utf-8"))
     MIGRATION.write_text(sql, encoding="utf-8")
     print(f"Migration écrite : {MIGRATION.relative_to(REPO)} ({len(rows)} aliments).")
-    for code, name, missing in excluded:
-        print(f"  écarté : {code} {name} (valeur absente : {', '.join(missing)})")
+    for code, name, reasons in excluded:
+        print(f"  écarté : {code} {name} ({' ; '.join(reasons)})")
 
 
 def main(argv: list[str] | None = None) -> int:
