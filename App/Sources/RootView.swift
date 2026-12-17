@@ -51,6 +51,8 @@ final class RootViewModel: ObservableObject {
     let weighInStore: WeighInStore?
     /// Groupes d'amis sur le serveur (`nil` sans configuration Supabase).
     let groups: GroupService?
+    /// Bilan hebdomadaire sur le serveur (`nil` sans configuration Supabase).
+    let weeklyReviews: WeeklyReviewService?
 
     init(
         store: ProfileStore,
@@ -65,7 +67,8 @@ final class RootViewModel: ObservableObject {
         shoppingListStore: ShoppingListStore? = nil,
         weighIns: WeighInService? = nil,
         weighInStore: WeighInStore? = nil,
-        groups: GroupService? = nil
+        groups: GroupService? = nil,
+        weeklyReviews: WeeklyReviewService? = nil
     ) {
         self.repository = ProfileRepository(local: store, remote: remote)
         self.auth = auth
@@ -79,6 +82,7 @@ final class RootViewModel: ObservableObject {
         self.weighIns = weighIns
         self.weighInStore = weighInStore
         self.groups = groups
+        self.weeklyReviews = weeklyReviews
     }
 
     /// Compte connecté, ou `nil`.
@@ -116,6 +120,15 @@ final class RootViewModel: ObservableObject {
         guard currentUser == user else { return }
         profile = synced
         isLoadingProfile = false
+    }
+
+    /// Relit le profil après un bilan hebdomadaire (JAF-30) : le serveur a mis à jour l'ajustement
+    /// calorique et le poids ; la version la plus récente gagne, comme au lancement.
+    func refreshProfile() async {
+        guard let user = currentUser else { return }
+        let synced = await repository.sync(userId: user.id)
+        guard currentUser == user, let synced else { return }
+        profile = synced
     }
 
     /// Enregistre le profil saisi sur l'iPhone (sans réseau). Appelé par le questionnaire.
@@ -231,7 +244,8 @@ struct RootView: View {
         shoppingListStore: ShoppingListStore = ProfileStorage.defaultShoppingListStore(),
         weighIns: WeighInService? = nil,
         weighInStore: WeighInStore = ProfileStorage.defaultWeighInStore(),
-        groups: GroupService? = nil
+        groups: GroupService? = nil,
+        weeklyReviews: WeeklyReviewService? = nil
     ) {
         _viewModel = StateObject(wrappedValue: RootViewModel(
             store: store,
@@ -246,7 +260,8 @@ struct RootView: View {
             shoppingListStore: shoppingListStore,
             weighIns: weighIns,
             weighInStore: weighInStore,
-            groups: groups
+            groups: groups,
+            weeklyReviews: weeklyReviews
         ))
     }
 
@@ -294,6 +309,8 @@ struct RootView: View {
                     weighIns: viewModel.weighIns,
                     weighInStore: viewModel.weighInStore ?? (ProfileStorage.defaultWeighInStore() as WeighInStore),
                     groups: viewModel.groups,
+                    weeklyReviews: viewModel.weeklyReviews,
+                    onReviewApplied: { await viewModel.refreshProfile() },
                     onNeedFoodPreferences: { viewModel.requestFoodPreferences(message: $0) },
                     onEditFood: { viewModel.isEditingFood = true },
                     onEditSport: { viewModel.isEditingSport = true },
@@ -399,6 +416,8 @@ private struct HomeScreen: View {
         weighIns: WeighInService?,
         weighInStore: WeighInStore,
         groups: GroupService?,
+        weeklyReviews: WeeklyReviewService?,
+        onReviewApplied: @escaping @MainActor () async -> Void,
         onNeedFoodPreferences: @escaping (String) -> Void,
         onEditFood: @escaping () -> Void,
         onEditSport: @escaping () -> Void,
@@ -435,7 +454,9 @@ private struct HomeScreen: View {
             ownerId: userId,
             goal: profile.goal,
             service: weighIns,
-            store: weighInStore
+            store: weighInStore,
+            reviewService: weeklyReviews,
+            onReviewApplied: onReviewApplied
         ))
         _groups = StateObject(wrappedValue: GroupsViewModel(ownerId: userId, service: groups))
     }

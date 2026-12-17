@@ -99,8 +99,51 @@ struct WeightProgressView: View {
                     .foregroundStyle(Color.jafTextSecondary)
             }
             addButton
+            if viewModel.isReviewAvailable {
+                reviewButton
+            }
         }
         .jafCardStyle()
+        .sheet(isPresented: $viewModel.isShowingReview) {
+            if let review = viewModel.review {
+                WeeklyReviewSheet(summary: review) { viewModel.isShowingReview = false }
+            }
+        }
+    }
+
+    /// Bilan hebdomadaire (JAF-30) : actif si le dernier bilan date d'au moins 7 jours.
+    private var reviewButton: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Task { await viewModel.requestReview() }
+            } label: {
+                HStack {
+                    if viewModel.isReviewing {
+                        ProgressView()
+                            .tint(Color.accentColor)
+                    } else {
+                        Image(systemName: "chart.line.uptrend.xyaxis")
+                    }
+                    Text("Voir mon bilan")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(!viewModel.canReview)
+
+            if let next = viewModel.nextReviewText {
+                Text(next)
+                    .font(.caption)
+                    .foregroundStyle(Color.jafTextSecondary)
+            }
+            if let error = viewModel.reviewError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(Color.jafAlert)
+                    .onTapGesture { viewModel.dismissReviewError() }
+            }
+        }
     }
 
     private var chartCard: some View {
@@ -169,6 +212,65 @@ struct WeightProgressView: View {
             }
         }
         .jafCardStyle()
+    }
+}
+
+/// Feuille du bilan hebdomadaire : message (rédigé par l'IA ou texte de secours) et chiffres
+/// calculés en code par le serveur.
+private struct WeeklyReviewSheet: View {
+    let summary: WeeklyReviewSummary
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(summary.message)
+                        .font(.body)
+                        .foregroundStyle(Color.jafTextPrimary)
+                        .jafCardStyle()
+
+                    if summary.decision != .insufficientData {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let change = ProgressViewModel.reviewChangeText(summary) {
+                                row(systemImage: "scalemass", title: "Évolution", value: change)
+                            }
+                            row(systemImage: "slider.horizontal.3", title: "Ajustement", value: ProgressViewModel.reviewDeltaText(summary))
+                            row(systemImage: "flame", title: "Tes calories", value: ProgressViewModel.reviewCaloriesText(summary))
+                            Text("Ton prochain plan de repas utilisera ces calories.")
+                                .font(.caption)
+                                .foregroundStyle(Color.jafTextSecondary)
+                        }
+                        .jafCardStyle()
+                    }
+                }
+                .padding()
+            }
+            .background(Color.jafBackground.ignoresSafeArea())
+            .navigationTitle(ProgressViewModel.reviewTitle(summary))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fermer", action: onClose)
+                        .bold()
+                }
+            }
+        }
+        .tint(Color.accentColor)
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(systemImage: String, title: String, value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label(title, systemImage: systemImage)
+                .foregroundStyle(Color.jafTextSecondary)
+            Spacer()
+            Text(value)
+                .font(.jafNumber(.body))
+                .foregroundStyle(Color.jafTextPrimary)
+                .multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
     }
 }
 

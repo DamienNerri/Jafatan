@@ -119,12 +119,79 @@ export function targetCalories(p: BodyProfile, goal: Goal, pace: Pace): number {
  * Lipides : 25 % des calories. Glucides : le reste.
  */
 export function targets(p: BodyProfile, goal: Goal, pace: Pace): NutritionTargets {
-  const calories = swiftRound(targetCalories(p, goal, pace));
+  return macros(swiftRound(targetCalories(p, goal, pace)), p, goal);
+}
+
+/** Macros pour des calories déjà arrondies. */
+function macros(calories: number, p: BodyProfile, goal: Goal): NutritionTargets {
   const proteinPerKg = goal === "loseWeight" ? 2.0 : 1.8;
   const protein = swiftRound(p.weightKg * proteinPerKg);
   const fat = swiftRound(calories * 0.25 / 9);
   const carbs = Math.max(0, swiftRound((calories - protein * 4 - fat * 9) / 4));
   return { calories, proteinG: protein, carbsG: carbs, fatG: fat };
+}
+
+// --- Ajustement du bilan hebdomadaire (JAF-30) -----------------------------------------------
+// Garde-fous AJOUTÉS (aucun garde-fou existant n'est modifié). Même code que
+// `NutritionCalculator` (JafatanCore) : le plancher (`dailyCalorieFloor`) gagne toujours.
+
+/** Perte maximale acceptée : 1 % du poids par semaine. */
+export const MAX_WEEKLY_LOSS_RATIO = 0.01;
+/** Prise maximale acceptée : 0,5 % du poids par semaine. */
+export const MAX_WEEKLY_GAIN_RATIO = 0.005;
+/** Énergie d'un kilo de poids corporel, en kcal. */
+export const KCAL_PER_KG = 7700;
+/** Ajustement cumulé maximal, en kcal par jour (dans les deux sens). */
+export const MAX_CALORIE_ADJUSTMENT_KCAL = 300;
+/** En prise de masse, les calories ajustées ne dépassent jamais la dépense × 1,15. */
+export const MAX_GAIN_CALORIES_FACTOR = 1.15;
+
+/** Vitesse visée, en kg par semaine (négative en perte) : (cible − dépense) × 7 / 7700. */
+export function targetWeeklyChangeKg(p: BodyProfile, goal: Goal, pace: Pace): number {
+  return (targetCalories(p, goal, pace) - totalDailyEnergyExpenditure(p)) * 7 / KCAL_PER_KG;
+}
+
+/** Vitesse maximale acceptée (kg/semaine, positive) : 1 % du poids en perte, 0,5 % en prise. */
+export function maxWeeklyChangeKg(p: BodyProfile, goal: Goal): number {
+  return goal === "loseWeight"
+    ? p.weightKg * MAX_WEEKLY_LOSS_RATIO
+    : p.weightKg * MAX_WEEKLY_GAIN_RATIO;
+}
+
+/** Ajustement ramené dans [−300 ; +300] kcal (valeur illisible → 0). */
+export function clampedAdjustment(kcal: number): number {
+  if (typeof kcal !== "number" || !Number.isFinite(kcal)) return 0;
+  const k = Math.trunc(kcal);
+  return Math.min(Math.max(k, -MAX_CALORIE_ADJUSTMENT_KCAL), MAX_CALORIE_ADJUSTMENT_KCAL) || 0;
+}
+
+/**
+ * Calories cibles avec l'ajustement du bilan. Ajustement nul : exactement `targetCalories`.
+ * Sinon : cible + ajustement (borné à ±300), jamais au-dessus de la dépense en perte ni de la
+ * dépense × 1,15 en prise, et JAMAIS sous `dailyCalorieFloor`.
+ */
+export function adjustedCalories(
+  p: BodyProfile,
+  goal: Goal,
+  pace: Pace,
+  adjustmentKcal: number,
+): number {
+  const base = targetCalories(p, goal, pace);
+  const adj = clampedAdjustment(adjustmentKcal);
+  if (adj === 0) return base;
+  const tdee = totalDailyEnergyExpenditure(p);
+  const ceiling = goal === "loseWeight" ? tdee : tdee * MAX_GAIN_CALORIES_FACTOR;
+  return Math.max(Math.min(base + adj, ceiling), dailyCalorieFloor(p, goal));
+}
+
+/** Cibles complètes avec l'ajustement du bilan (mêmes macros que `targets`). */
+export function adjustedTargets(
+  p: BodyProfile,
+  goal: Goal,
+  pace: Pace,
+  adjustmentKcal: number,
+): NutritionTargets {
+  return macros(swiftRound(adjustedCalories(p, goal, pace, adjustmentKcal)), p, goal);
 }
 
 /** `Double.rounded()` de Swift : au plus proche, la moitié s'éloignant de zéro. */

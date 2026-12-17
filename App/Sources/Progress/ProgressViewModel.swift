@@ -7,6 +7,9 @@ import JafatanCore
 /// - Chaque pesée est d'abord enregistrée sur l'iPhone (en attente), puis envoyée au serveur. Sans
 ///   réseau, elle reste affichée et l'envoi est retenté au prochain chargement ou au retour au premier plan.
 /// - Bornes, moyenne mobile et variation sont calculées dans JafatanCore (jamais par l'IA).
+/// - Bilan hebdomadaire (JAF-30) : bouton « Voir mon bilan », actif si le dernier bilan date d'au
+///   moins 7 jours. Le serveur calcule tout en code ; après un bilan enregistré, le profil est
+///   rechargé pour que les cibles et le prochain plan de repas utilisent les nouvelles calories.
 @MainActor
 final class ProgressViewModel: ObservableObject {
     static let offlineMessage = "Hors ligne : ta pesée est enregistrée sur ton iPhone, on la synchronise dès que le réseau revient."
@@ -30,10 +33,22 @@ final class ProgressViewModel: ObservableObject {
     @Published var entryDate: Date
     @Published private(set) var entryError: String?
 
+    // Bilan hebdomadaire (JAF-30).
+    /// Jour du dernier bilan enregistré (`nil` : aucun bilan, ou pas encore lu).
+    @Published private(set) var lastReviewDay: PlanDay?
+    @Published private(set) var isReviewing = false
+    /// Dernier bilan reçu, affiché dans la feuille.
+    @Published private(set) var review: WeeklyReviewSummary?
+    @Published var isShowingReview = false
+    @Published private(set) var reviewError: String?
+
     private let ownerId: UUID
     private var goal: Goal
     private let service: WeighInService?
     private let store: WeighInStore
+    private let reviewService: WeeklyReviewService?
+    /// Appelé après un bilan enregistré : recharge le profil (nouvelles cibles).
+    private let onReviewApplied: @MainActor () async -> Void
     private let now: () -> Date
     private let timeZone: TimeZone
     private var saved: SavedWeighIns
@@ -43,6 +58,8 @@ final class ProgressViewModel: ObservableObject {
         goal: Goal,
         service: WeighInService?,
         store: WeighInStore,
+        reviewService: WeeklyReviewService? = nil,
+        onReviewApplied: @escaping @MainActor () async -> Void = {},
         now: @escaping () -> Date = Date.init,
         timeZone: TimeZone = .current
     ) {
@@ -50,6 +67,8 @@ final class ProgressViewModel: ObservableObject {
         self.goal = goal
         self.service = service
         self.store = store
+        self.reviewService = reviewService
+        self.onReviewApplied = onReviewApplied
         self.now = now
         self.timeZone = timeZone
         self.entryDate = now()
@@ -167,6 +186,88 @@ final class ProgressViewModel: ObservableObject {
         errorMessage = nil
     }
 
+    // MARK: - Bilan hebdomadaire (JAF-30)
+
+    /// Le bilan est proposé seulement avec un serveur configuré.
+    var isReviewAvailable: Bool { reviewService != nil }
+
+    /// Bouton « Voir mon bilan » actif : aucun bilan, ou le dernier date d'au moins 7 jours.
+    var canReview: Bool {
+        reviewService != nil && !isReviewing && WeeklyReview.canReview(lastReview: lastReviewDay, today: today)
+    }
+
+    /// « Prochain bilan à partir du lundi 21 décembre », quand le bouton est inactif.
+    var nextReviewText: String? {
+        guard let lastReviewDay, !WeeklyReview.canReview(lastReview: lastReviewDay, today: today) else { return nil }
+        return "Prochain bilan à partir du \(WeeklyReview.nextReviewDay(after: lastReviewDay).frenchLabel.lowercased())."
+    }
+
+    /// Lit le jour du dernier bilan. Hors ligne : on garde la valeur connue.
+    func loadLastReview() async {
+        guard let reviewService else { return }
+        do {
+            lastReviewDay = try await reviewService.lastReviewDay()
+        } catch {
+            // Sans réseau, le bouton reste dans son dernier état ; le serveur refuse de toute façon
+            // un bilan trop rapproché.
+        }
+    }
+
+    /// Demande le bilan au serveur (les pesées en attente sont d'abord envoyées), puis l'affiche.
+    func requestReview() async {
+        guard let reviewService, !isReviewing else { return }
+        isReviewing = true
+        reviewError = nil
+        defer { isReviewing = false }
+        await syncPending()
+        do {
+            let summary = try await reviewService.requestReview(today: today)
+            review = summary
+            isShowingReview = true
+            if let day = summary.reviewedOn {
+                lastReviewDay = day
+                // Nouvelles cibles : le profil est relu (ajustement et poids mis à jour par le serveur).
+                await onReviewApplied()
+            }
+        } catch {
+            let reviewFailure = error as? WeeklyReviewError ?? .unknown
+            if reviewFailure == .tooSoon { await loadLastReview() }
+            reviewError = reviewFailure.message
+        }
+    }
+
+    func dismissReviewError() {
+        reviewError = nil
+    }
+
+    /// Titre de la feuille du bilan.
+    static func reviewTitle(_ summary: WeeklyReviewSummary) -> String {
+        switch summary.decision {
+        case .tooFast: return "Tu avances vite !"
+        case .stagnation: return "On relance la machine"
+        case .none: return "Ton bilan de la semaine"
+        case .insufficientData: return "Encore quelques pesées"
+        }
+    }
+
+    /// « −1,1 kg en une semaine (moyenne sur 7 jours) », ou `nil` sans tendance.
+    static func reviewChangeText(_ summary: WeeklyReviewSummary) -> String? {
+        guard let change = summary.changeKg else { return nil }
+        return "\(signedKgText(change)) en une semaine (moyenne sur 7 jours)"
+    }
+
+    /// « +100 kcal par jour » ou « Calories inchangées ».
+    static func reviewDeltaText(_ summary: WeeklyReviewSummary) -> String {
+        guard summary.deltaKcal != 0 else { return "Calories inchangées" }
+        let sign = summary.deltaKcal < 0 ? "−" : "+"
+        return "\(sign)\(abs(summary.deltaKcal)) kcal par jour"
+    }
+
+    /// « 2444 kcal par jour » : les cibles utilisées par le prochain plan de repas.
+    static func reviewCaloriesText(_ summary: WeeklyReviewSummary) -> String {
+        "\(summary.caloriesKcal) kcal par jour"
+    }
+
     // MARK: - Chargement et synchronisation
 
     /// Envoie les pesées en attente, puis relit l'historique du serveur (les pesées en attente gagnent
@@ -188,6 +289,7 @@ final class ProgressViewModel: ObservableObject {
             isOffline = serviceError == .network
             if !isOffline, weighIns.isEmpty { errorMessage = Self.loadErrorMessage }
         }
+        await loadLastReview()
     }
 
     /// Envoie les pesées en attente (après une saisie, au chargement ou au retour au premier plan).
