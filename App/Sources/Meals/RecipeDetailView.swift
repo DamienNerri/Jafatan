@@ -2,6 +2,7 @@ import SwiftUI
 import JafatanCore
 
 /// Détail d'une recette : durée, portions, valeurs du repas, ingrédients mis à l'échelle et étapes.
+/// Le cœur de la barre de navigation ajoute ou retire la recette des favoris.
 struct RecipeDetailView: View {
     @StateObject private var viewModel: RecipeDetailViewModel
 
@@ -27,6 +28,10 @@ struct RecipeDetailView: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(Color.jafTextSecondary)
+
+                if let error = viewModel.favoriteError {
+                    ErrorLabel(message: error)
+                }
 
                 if let values = viewModel.values {
                     VStack(alignment: .leading, spacing: 6) {
@@ -78,5 +83,24 @@ struct RecipeDetailView: View {
         }
         .background(Color.jafBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if viewModel.canFavorite {
+                    Button {
+                        Task { await viewModel.toggleFavorite() }
+                    } label: {
+                        if viewModel.isTogglingFavorite {
+                            ProgressView()
+                                .tint(Color.accentColor)
+                        } else {
+                            Image(systemName: viewModel.isFavorite ? "heart.fill" : "heart")
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    .disabled(viewModel.isTogglingFavorite)
+                    .accessibilityLabel(viewModel.favoriteLabel)
+                }
+            }
+        }
     }
 }

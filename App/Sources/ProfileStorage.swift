@@ -19,6 +19,11 @@ enum ProfileStorage {
         FileMealPlanStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/meal-plan.json"))
     }
 
+    /// Cache hors ligne des recettes favorites, à côté du profil.
+    static func defaultFavoritesStore() -> FileFavoritesStore {
+        FileFavoritesStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/favorites.json"))
+    }
+
     private static func applicationSupport() -> URL {
         let fileManager = FileManager.default
         return (try? fileManager.url(

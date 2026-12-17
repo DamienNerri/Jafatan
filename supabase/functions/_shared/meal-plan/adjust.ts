@@ -8,7 +8,7 @@
 // appeler cette fonction que si tous les problèmes sont de type « calories », puis recontrôler
 // le plan complet avec `checkPlan`.
 
-import { CatalogFood, dayTotals } from "./check.ts";
+import { CatalogFood, dayTotals, LIMITS } from "./check.ts";
 import { MealPlanDraft } from "./schema.ts";
 
 export const ADJUST_FACTOR = { min: 0.75, max: 1.25 } as const;
@@ -45,4 +45,32 @@ export function scaleServings(servings: number, factor: number): number {
   if (s < lo - eps) s = Math.ceil((lo - eps) / SERVING_STEP) * SERVING_STEP;
   if (s < SERVING_STEP || s < lo - eps || s > hi + eps) return servings;
   return s;
+}
+
+/**
+ * Portions d'une recette existante (recette favorite, JAF-22) pour que le repas tombe dans
+ * `window` (fenêtre de `replacementWindow` : ± 10 % du repas remplacé et total du jour dans
+ * `dailyBounds`, donc jamais sous le plancher). Visée : le milieu de la fenêtre, arrondi au quart,
+ * borné à `LIMITS.mealServings` [0,25 ; 4]. Les bornes sont arrondies VERS L'INTÉRIEUR de la
+ * fenêtre : le repas n'en sort jamais. `null` si aucun quart de portion n'y tombe.
+ * Même règle que `FavoritePlacement.servings` (JafatanCore).
+ */
+export function servingsForWindow(
+  kcalPerServing: number,
+  window: { min: number; max: number },
+): number | null {
+  if (!(kcalPerServing > 0) || !Number.isFinite(kcalPerServing)) return null;
+  if (!Number.isFinite(window.min) || !Number.isFinite(window.max)) return null;
+  const lo = Math.max(
+    LIMITS.mealServings.min,
+    Math.ceil(window.min / kcalPerServing / SERVING_STEP) * SERVING_STEP,
+  );
+  const hi = Math.min(
+    LIMITS.mealServings.max,
+    Math.floor(window.max / kcalPerServing / SERVING_STEP) * SERVING_STEP,
+  );
+  if (lo > hi) return null;
+  const target = (window.min + window.max) / 2 / kcalPerServing;
+  const s = Math.round(target / SERVING_STEP) * SERVING_STEP;
+  return Math.min(hi, Math.max(lo, s));
 }

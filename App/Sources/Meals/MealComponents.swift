@@ -3,19 +3,24 @@ import JafatanCore
 
 /// Ligne d'un repas : type, titre de la recette, kcal et macros calculés en code.
 /// Un tap ouvre le détail de la recette ; un appui long sur un repas prévu propose
-/// « Propose-moi autre chose ».
+/// « Propose-moi autre chose » et « Mettre une recette favorite ».
 struct MealRowView: View {
     let row: MealRowModel
     let plan: StoredMealPlan
     @ObservedObject var viewModel: MealPlanViewModel
+    var favorites: FavoritesViewModel?
+    @State private var isPickingFavorite = false
 
     static let replaceTitle = "Propose-moi autre chose"
+    static let favoriteTitle = "Mettre une recette favorite"
 
     var body: some View {
         Group {
             if let recipe = row.recipe {
                 NavigationLink {
-                    RecipeDetailView(viewModel: RecipeDetailViewModel(recipe: recipe, meal: row.meal, plan: plan))
+                    RecipeDetailView(viewModel: RecipeDetailViewModel(
+                        recipe: recipe, meal: row.meal, plan: plan, favorites: favorites
+                    ))
                 } label: {
                     content(showChevron: true)
                 }
@@ -31,14 +36,32 @@ struct MealRowView: View {
                 } label: {
                     Label(Self.replaceTitle, systemImage: "arrow.triangle.2.circlepath")
                 }
-                .disabled(viewModel.replacingMealId != nil)
+                .disabled(viewModel.isBusyWithMeal)
+                if favorites != nil {
+                    Button {
+                        isPickingFavorite = true
+                    } label: {
+                        Label(Self.favoriteTitle, systemImage: "heart")
+                    }
+                    .disabled(viewModel.isBusyWithMeal)
+                }
             }
         }
         .accessibilityActions {
-            if row.canReplace && viewModel.replacingMealId == nil {
+            if row.canReplace && !viewModel.isBusyWithMeal {
                 Button(Self.replaceTitle) {
                     Task { await viewModel.replace(row) }
                 }
+                if favorites != nil {
+                    Button(Self.favoriteTitle) {
+                        isPickingFavorite = true
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $isPickingFavorite) {
+            if let favorites {
+                FavoritePickerSheet(row: row, mealPlan: viewModel, favorites: favorites)
             }
         }
     }
@@ -111,6 +134,7 @@ struct DayCard: View {
     let day: DayModel
     let plan: StoredMealPlan
     @ObservedObject var viewModel: MealPlanViewModel
+    var favorites: FavoritesViewModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -123,7 +147,7 @@ struct DayCard: View {
                     .foregroundStyle(Color.jafTextSecondary)
             } else {
                 ForEach(day.meals) { row in
-                    MealRowView(row: row, plan: plan, viewModel: viewModel)
+                    MealRowView(row: row, plan: plan, viewModel: viewModel, favorites: favorites)
                     if row.id != day.meals.last?.id {
                         Divider()
                     }

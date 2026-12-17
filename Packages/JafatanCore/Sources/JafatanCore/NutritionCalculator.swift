@@ -19,6 +19,18 @@ public enum NutritionCalculator {
         }
     }
 
+    /// Plancher journalier d'un plan de repas : en perte de poids, jamais sous le métabolisme de base
+    /// ni sous le plancher du sexe ; sinon le plancher du sexe. Même règle que `dailyCalorieFloor`
+    /// côté serveur (`supabase/functions/_shared/nutrition/targets.ts`).
+    public static func dailyCalorieFloor(_ profile: BodyProfile, goal: Goal) -> Double {
+        switch goal {
+        case .loseWeight:
+            return max(basalMetabolicRate(profile), minimumCalories(for: profile.sex))
+        case .gainMass:
+            return minimumCalories(for: profile.sex)
+        }
+    }
+
     /// Ajustement appliqué à la dépense quotidienne selon l'objectif et la vitesse.
     /// Perte : déficit de 10 à 20 %. Prise de masse : surplus de 5 à 15 %.
     public static func adjustment(goal: Goal, pace: Pace) -> Double {

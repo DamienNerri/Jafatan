@@ -26,6 +26,9 @@ enum MealPlanServiceError: Error, Equatable {
     case mealNotFound
     case mealNotReplaceable
     case replacementInvalid
+    case favoriteNotFound
+    case favoriteNotAllowed
+    case favoriteDoesNotFit
     case unknown
 
     var message: String {
@@ -50,8 +53,14 @@ enum MealPlanServiceError: Error, Equatable {
             return "Ce repas a déjà été remplacé ou mangé. Tire vers le bas pour actualiser ton plan."
         case .replacementInvalid:
             return "On n'a pas trouvé d'autre recette qui respecte toutes tes règles. Réessaie dans un instant."
+        case .favoriteNotFound:
+            return "Cette recette n'est plus dans tes favoris. Tire vers le bas pour actualiser ta liste."
+        case .favoriteNotAllowed:
+            return "Cette recette ne colle plus à tes préférences (allergies, aliments refusés ou temps de cuisine). Choisis-en une autre !"
+        case .favoriteDoesNotFit:
+            return "Cette recette ne rentre pas dans les calories de ce repas, même en ajustant les portions. Essaie un autre favori !"
         case .unknown:
-            return "Oups, la génération a échoué. Réessaie plus tard."
+            return "Oups, ça n'a pas marché. Réessaie plus tard."
         }
     }
 
@@ -67,6 +76,9 @@ enum MealPlanServiceError: Error, Equatable {
         case "meal_not_found": return .mealNotFound
         case "meal_not_replaceable": return .mealNotReplaceable
         case "replacement_invalid", "meal_values_unknown": return .replacementInvalid
+        case "favorite_not_found": return .favoriteNotFound
+        case "favorite_not_allowed": return .favoriteNotAllowed
+        case "favorite_does_not_fit": return .favoriteDoesNotFit
         default: return .unknown
         }
     }

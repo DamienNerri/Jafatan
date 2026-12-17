@@ -35,18 +35,26 @@ final class RootViewModel: ObservableObject {
     let mealPlans: MealPlanService?
     /// Cache local du plan de repas (mode hors ligne), vidé à la suppression du compte.
     let mealPlanStore: MealPlanStore?
+    /// Recettes favorites sur le serveur (`nil` sans configuration Supabase).
+    let favorites: FavoritesService?
+    /// Cache local des favoris (mode hors ligne), vidé à la suppression du compte.
+    let favoritesStore: FavoritesStore?
 
     init(
         store: ProfileStore,
         remote: RemoteProfileStore?,
         auth: AuthService?,
         mealPlans: MealPlanService? = nil,
-        mealPlanStore: MealPlanStore? = nil
+        mealPlanStore: MealPlanStore? = nil,
+        favorites: FavoritesService? = nil,
+        favoritesStore: FavoritesStore? = nil
     ) {
         self.repository = ProfileRepository(local: store, remote: remote)
         self.auth = auth
         self.mealPlans = mealPlans
         self.mealPlanStore = mealPlanStore
+        self.favorites = favorites
+        self.favoritesStore = favoritesStore
     }
 
     /// Compte connecté, ou `nil`.
@@ -159,6 +167,7 @@ final class RootViewModel: ObservableObject {
         try await auth.deleteAccount()
         try? repository.local.delete()
         try? mealPlanStore?.delete()
+        try? favoritesStore?.delete()
         resetSession()
     }
 
@@ -188,14 +197,18 @@ struct RootView: View {
         remote: RemoteProfileStore?,
         auth: AuthService?,
         mealPlans: MealPlanService? = nil,
-        mealPlanStore: MealPlanStore = ProfileStorage.defaultMealPlanStore()
+        mealPlanStore: MealPlanStore = ProfileStorage.defaultMealPlanStore(),
+        favorites: FavoritesService? = nil,
+        favoritesStore: FavoritesStore = ProfileStorage.defaultFavoritesStore()
     ) {
         _viewModel = StateObject(wrappedValue: RootViewModel(
             store: store,
             remote: remote,
             auth: auth,
             mealPlans: mealPlans,
-            mealPlanStore: mealPlanStore
+            mealPlanStore: mealPlanStore,
+            favorites: favorites,
+            favoritesStore: favoritesStore
         ))
     }
 
@@ -235,6 +248,8 @@ struct RootView: View {
                     userId: userId,
                     mealPlans: viewModel.mealPlans,
                     mealPlanStore: viewModel.mealPlanStore ?? (ProfileStorage.defaultMealPlanStore() as MealPlanStore),
+                    favorites: viewModel.favorites,
+                    favoritesStore: viewModel.favoritesStore ?? (ProfileStorage.defaultFavoritesStore() as FavoritesStore),
                     onNeedFoodPreferences: { viewModel.requestFoodPreferences(message: $0) },
                     onEditFood: { viewModel.isEditingFood = true },
                     onEditSport: { viewModel.isEditingSport = true },
@@ -322,12 +337,15 @@ private struct HomeScreen: View {
     let onOpenSettings: () -> Void
     @StateObject private var viewModel: HomeViewModel
     @StateObject private var mealPlan: MealPlanViewModel
+    @StateObject private var favorites: FavoritesViewModel
 
     init(
         profile: UserProfile,
         userId: UUID,
         mealPlans: MealPlanService?,
         mealPlanStore: MealPlanStore,
+        favorites: FavoritesService?,
+        favoritesStore: FavoritesStore,
         onNeedFoodPreferences: @escaping (String) -> Void,
         onEditFood: @escaping () -> Void,
         onEditSport: @escaping () -> Void,
@@ -343,7 +361,13 @@ private struct HomeScreen: View {
             ownerId: userId,
             service: mealPlans,
             store: mealPlanStore,
+            favoritesService: favorites,
             onNeedFoodPreferences: onNeedFoodPreferences
+        ))
+        _favorites = StateObject(wrappedValue: FavoritesViewModel(
+            ownerId: userId,
+            service: favorites,
+            store: favoritesStore
         ))
     }
 
@@ -351,11 +375,15 @@ private struct HomeScreen: View {
         HomeView(
             viewModel: viewModel,
             mealPlan: mealPlan,
+            favorites: favorites,
             onEditFood: onEditFood,
             onEditSport: onEditSport,
             onOpenSettings: onOpenSettings
         )
-            .task { await mealPlan.load() }
+            .task {
+                await mealPlan.load()
+                await favorites.load()
+            }
             .onChange(of: profile) { _, newValue in
                 viewModel.update(newValue)
                 mealPlan.update(newValue)
