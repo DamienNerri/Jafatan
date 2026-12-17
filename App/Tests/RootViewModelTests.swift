@@ -526,7 +526,26 @@ final class RootViewModelTests: XCTestCase {
         XCTAssertNil(mealStore.stored)
     }
 
-    func testRequestFoodPreferencesOpensSheetWithMessageThenSaveClearsIt() async throws {
+    func testDeleteAccountAlsoClearsShoppingList() async throws {
+        let auth = FakeAuthService(storedUser: user)
+        let shoppingStore = InMemoryShoppingListStore(stored: SavedShoppingList(
+            id: UUID(), ownerId: user.id, shoppingDate: MealFixtures.monday, days: 7,
+            lines: [], updatedAt: Date(), needsSync: false))
+        let root = RootViewModel(
+            store: InMemoryProfileStore(stored: Fixtures.cached(owner: user.id)),
+            remote: FakeRemoteProfileStore(),
+            auth: auth,
+            shoppingLists: FakeShoppingListService(),
+            shoppingListStore: shoppingStore
+        )
+        await root.restoreSession()
+
+        try await root.deleteAccount()
+
+        XCTAssertNil(shoppingStore.stored)
+    }
+
+        func testRequestFoodPreferencesOpensSheetWithMessageThenSaveClearsIt() async throws {
         let root = makeRoot(store: InMemoryProfileStore(stored: Fixtures.cached(owner: user.id)))
         await root.restoreSession()
 

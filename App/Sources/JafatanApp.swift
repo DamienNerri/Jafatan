@@ -20,7 +20,8 @@ struct JafatanApp: App {
                 auth: services?.auth,
                 mealPlans: services?.mealPlans,
                 favorites: services?.favorites,
-                mealLogs: services?.mealLogs
+                mealLogs: services?.mealLogs,
+                shoppingLists: services?.shoppingLists
             )
         }
     }

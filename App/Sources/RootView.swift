@@ -41,6 +41,10 @@ final class RootViewModel: ObservableObject {
     let favoritesStore: FavoritesStore?
     /// Journal alimentaire sur le serveur (`nil` sans configuration Supabase).
     let mealLogs: MealLogService?
+    /// Listes de courses sur le serveur (`nil` sans configuration Supabase).
+    let shoppingLists: ShoppingListService?
+    /// Liste de courses enregistrée sur l'iPhone (hors ligne), vidée à la suppression du compte.
+    let shoppingListStore: ShoppingListStore?
 
     init(
         store: ProfileStore,
@@ -50,7 +54,9 @@ final class RootViewModel: ObservableObject {
         mealPlanStore: MealPlanStore? = nil,
         favorites: FavoritesService? = nil,
         favoritesStore: FavoritesStore? = nil,
-        mealLogs: MealLogService? = nil
+        mealLogs: MealLogService? = nil,
+        shoppingLists: ShoppingListService? = nil,
+        shoppingListStore: ShoppingListStore? = nil
     ) {
         self.repository = ProfileRepository(local: store, remote: remote)
         self.auth = auth
@@ -59,6 +65,8 @@ final class RootViewModel: ObservableObject {
         self.favorites = favorites
         self.favoritesStore = favoritesStore
         self.mealLogs = mealLogs
+        self.shoppingLists = shoppingLists
+        self.shoppingListStore = shoppingListStore
     }
 
     /// Compte connecté, ou `nil`.
@@ -172,6 +180,7 @@ final class RootViewModel: ObservableObject {
         try? repository.local.delete()
         try? mealPlanStore?.delete()
         try? favoritesStore?.delete()
+        try? shoppingListStore?.delete()
         resetSession()
     }
 
@@ -204,7 +213,9 @@ struct RootView: View {
         mealPlanStore: MealPlanStore = ProfileStorage.defaultMealPlanStore(),
         favorites: FavoritesService? = nil,
         favoritesStore: FavoritesStore = ProfileStorage.defaultFavoritesStore(),
-        mealLogs: MealLogService? = nil
+        mealLogs: MealLogService? = nil,
+        shoppingLists: ShoppingListService? = nil,
+        shoppingListStore: ShoppingListStore = ProfileStorage.defaultShoppingListStore()
     ) {
         _viewModel = StateObject(wrappedValue: RootViewModel(
             store: store,
@@ -214,7 +225,9 @@ struct RootView: View {
             mealPlanStore: mealPlanStore,
             favorites: favorites,
             favoritesStore: favoritesStore,
-            mealLogs: mealLogs
+            mealLogs: mealLogs,
+            shoppingLists: shoppingLists,
+            shoppingListStore: shoppingListStore
         ))
     }
 
@@ -257,6 +270,8 @@ struct RootView: View {
                     favorites: viewModel.favorites,
                     favoritesStore: viewModel.favoritesStore ?? (ProfileStorage.defaultFavoritesStore() as FavoritesStore),
                     mealLogs: viewModel.mealLogs,
+                    shoppingLists: viewModel.shoppingLists,
+                    shoppingListStore: viewModel.shoppingListStore ?? (ProfileStorage.defaultShoppingListStore() as ShoppingListStore),
                     onNeedFoodPreferences: { viewModel.requestFoodPreferences(message: $0) },
                     onEditFood: { viewModel.isEditingFood = true },
                     onEditSport: { viewModel.isEditingSport = true },
@@ -345,6 +360,7 @@ private struct HomeScreen: View {
     @StateObject private var viewModel: HomeViewModel
     @StateObject private var mealPlan: MealPlanViewModel
     @StateObject private var favorites: FavoritesViewModel
+    @StateObject private var shopping: ShoppingListViewModel
 
     init(
         profile: UserProfile,
@@ -354,6 +370,8 @@ private struct HomeScreen: View {
         favorites: FavoritesService?,
         favoritesStore: FavoritesStore,
         mealLogs: MealLogService?,
+        shoppingLists: ShoppingListService?,
+        shoppingListStore: ShoppingListStore,
         onNeedFoodPreferences: @escaping (String) -> Void,
         onEditFood: @escaping () -> Void,
         onEditSport: @escaping () -> Void,
@@ -364,7 +382,7 @@ private struct HomeScreen: View {
         self.onEditSport = onEditSport
         self.onOpenSettings = onOpenSettings
         _viewModel = StateObject(wrappedValue: HomeViewModel(profile: profile))
-        _mealPlan = StateObject(wrappedValue: MealPlanViewModel(
+        let mealPlanViewModel = MealPlanViewModel(
             profile: profile,
             ownerId: userId,
             service: mealPlans,
@@ -372,6 +390,14 @@ private struct HomeScreen: View {
             favoritesService: favorites,
             mealLogService: mealLogs,
             onNeedFoodPreferences: onNeedFoodPreferences
+        )
+        _mealPlan = StateObject(wrappedValue: mealPlanViewModel)
+        // La liste de courses se calcule depuis le plan affiché (cache hors ligne compris).
+        _shopping = StateObject(wrappedValue: ShoppingListViewModel(
+            ownerId: userId,
+            service: shoppingLists,
+            store: shoppingListStore,
+            mealPlan: { [weak mealPlanViewModel] in mealPlanViewModel?.plan }
         ))
         _favorites = StateObject(wrappedValue: FavoritesViewModel(
             ownerId: userId,
@@ -385,6 +411,7 @@ private struct HomeScreen: View {
             viewModel: viewModel,
             mealPlan: mealPlan,
             favorites: favorites,
+            shopping: shopping,
             onEditFood: onEditFood,
             onEditSport: onEditSport,
             onOpenSettings: onOpenSettings
@@ -392,6 +419,8 @@ private struct HomeScreen: View {
             .task {
                 await mealPlan.load()
                 await favorites.load()
+                // Envoie une liste cochée hors ligne lors d'une session précédente.
+                await shopping.load()
             }
             .onChange(of: profile) { _, newValue in
                 viewModel.update(newValue)

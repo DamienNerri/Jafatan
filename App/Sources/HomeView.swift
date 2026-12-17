@@ -64,6 +64,7 @@ struct HomeView: View {
     @ObservedObject var viewModel: HomeViewModel
     @ObservedObject var mealPlan: MealPlanViewModel
     var favorites: FavoritesViewModel?
+    var shopping: ShoppingListViewModel?
     let onEditFood: () -> Void
     let onEditSport: () -> Void
     let onOpenSettings: () -> Void
@@ -77,7 +78,7 @@ struct HomeView: View {
                 Text(viewModel.greeting)
                     .font(.title3)
                     .foregroundStyle(Color.jafTextPrimary)
-                TodaySection(mealPlan: mealPlan, favorites: favorites)
+                TodaySection(mealPlan: mealPlan, favorites: favorites, shopping: shopping)
                 TargetsView(targets: viewModel.targets)
                 PreferencesCard(
                     systemImage: "fork.knife",
@@ -116,6 +117,7 @@ struct HomeView: View {
 private struct TodaySection: View {
     @ObservedObject var mealPlan: MealPlanViewModel
     var favorites: FavoritesViewModel?
+    var shopping: ShoppingListViewModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -164,6 +166,25 @@ private struct TodaySection: View {
                 .jafCardStyle()
             }
             .buttonStyle(.plain)
+            if let shopping {
+                NavigationLink {
+                    ShoppingListView(viewModel: shopping)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "cart.fill")
+                            .font(.title2)
+                            .foregroundStyle(Color.accentColor)
+                        Text("Liste de courses")
+                            .font(.headline)
+                            .foregroundStyle(Color.jafTextPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(Color.jafTextSecondary)
+                    }
+                    .jafCardStyle()
+                }
+                .buttonStyle(.plain)
+            }
             if let favorites {
                 NavigationLink {
                     FavoritesView(viewModel: favorites)
