@@ -65,6 +65,7 @@ struct HomeView: View {
     @ObservedObject var mealPlan: MealPlanViewModel
     var favorites: FavoritesViewModel?
     var shopping: ShoppingListViewModel?
+    var progress: ProgressViewModel?
     let onEditFood: () -> Void
     let onEditSport: () -> Void
     let onOpenSettings: () -> Void
@@ -80,6 +81,30 @@ struct HomeView: View {
                     .foregroundStyle(Color.jafTextPrimary)
                 TodaySection(mealPlan: mealPlan, favorites: favorites, shopping: shopping)
                 TargetsView(targets: viewModel.targets)
+                if let progress {
+                    NavigationLink {
+                        WeightProgressView(viewModel: progress)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "chart.xyaxis.line")
+                                .font(.title2)
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Progression")
+                                    .font(.headline)
+                                    .foregroundStyle(Color.jafTextPrimary)
+                                Text("Note ta pesée et suis ta courbe de poids.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.jafTextSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(Color.jafTextSecondary)
+                        }
+                        .jafCardStyle()
+                    }
+                    .buttonStyle(.plain)
+                }
                 PreferencesCard(
                     systemImage: "fork.knife",
                     title: "Mes préférences alimentaires",

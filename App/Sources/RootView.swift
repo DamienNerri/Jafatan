@@ -45,6 +45,10 @@ final class RootViewModel: ObservableObject {
     let shoppingLists: ShoppingListService?
     /// Liste de courses enregistrée sur l'iPhone (hors ligne), vidée à la suppression du compte.
     let shoppingListStore: ShoppingListStore?
+    /// Pesées sur le serveur (`nil` sans configuration Supabase).
+    let weighIns: WeighInService?
+    /// Pesées enregistrées sur l'iPhone (hors ligne), vidées à la suppression du compte.
+    let weighInStore: WeighInStore?
 
     init(
         store: ProfileStore,
@@ -56,7 +60,9 @@ final class RootViewModel: ObservableObject {
         favoritesStore: FavoritesStore? = nil,
         mealLogs: MealLogService? = nil,
         shoppingLists: ShoppingListService? = nil,
-        shoppingListStore: ShoppingListStore? = nil
+        shoppingListStore: ShoppingListStore? = nil,
+        weighIns: WeighInService? = nil,
+        weighInStore: WeighInStore? = nil
     ) {
         self.repository = ProfileRepository(local: store, remote: remote)
         self.auth = auth
@@ -67,6 +73,8 @@ final class RootViewModel: ObservableObject {
         self.mealLogs = mealLogs
         self.shoppingLists = shoppingLists
         self.shoppingListStore = shoppingListStore
+        self.weighIns = weighIns
+        self.weighInStore = weighInStore
     }
 
     /// Compte connecté, ou `nil`.
@@ -181,6 +189,7 @@ final class RootViewModel: ObservableObject {
         try? mealPlanStore?.delete()
         try? favoritesStore?.delete()
         try? shoppingListStore?.delete()
+        try? weighInStore?.delete()
         resetSession()
     }
 
@@ -215,7 +224,9 @@ struct RootView: View {
         favoritesStore: FavoritesStore = ProfileStorage.defaultFavoritesStore(),
         mealLogs: MealLogService? = nil,
         shoppingLists: ShoppingListService? = nil,
-        shoppingListStore: ShoppingListStore = ProfileStorage.defaultShoppingListStore()
+        shoppingListStore: ShoppingListStore = ProfileStorage.defaultShoppingListStore(),
+        weighIns: WeighInService? = nil,
+        weighInStore: WeighInStore = ProfileStorage.defaultWeighInStore()
     ) {
         _viewModel = StateObject(wrappedValue: RootViewModel(
             store: store,
@@ -227,7 +238,9 @@ struct RootView: View {
             favoritesStore: favoritesStore,
             mealLogs: mealLogs,
             shoppingLists: shoppingLists,
-            shoppingListStore: shoppingListStore
+            shoppingListStore: shoppingListStore,
+            weighIns: weighIns,
+            weighInStore: weighInStore
         ))
     }
 
@@ -272,6 +285,8 @@ struct RootView: View {
                     mealLogs: viewModel.mealLogs,
                     shoppingLists: viewModel.shoppingLists,
                     shoppingListStore: viewModel.shoppingListStore ?? (ProfileStorage.defaultShoppingListStore() as ShoppingListStore),
+                    weighIns: viewModel.weighIns,
+                    weighInStore: viewModel.weighInStore ?? (ProfileStorage.defaultWeighInStore() as WeighInStore),
                     onNeedFoodPreferences: { viewModel.requestFoodPreferences(message: $0) },
                     onEditFood: { viewModel.isEditingFood = true },
                     onEditSport: { viewModel.isEditingSport = true },
@@ -361,6 +376,7 @@ private struct HomeScreen: View {
     @StateObject private var mealPlan: MealPlanViewModel
     @StateObject private var favorites: FavoritesViewModel
     @StateObject private var shopping: ShoppingListViewModel
+    @StateObject private var progress: ProgressViewModel
 
     init(
         profile: UserProfile,
@@ -372,6 +388,8 @@ private struct HomeScreen: View {
         mealLogs: MealLogService?,
         shoppingLists: ShoppingListService?,
         shoppingListStore: ShoppingListStore,
+        weighIns: WeighInService?,
+        weighInStore: WeighInStore,
         onNeedFoodPreferences: @escaping (String) -> Void,
         onEditFood: @escaping () -> Void,
         onEditSport: @escaping () -> Void,
@@ -404,6 +422,12 @@ private struct HomeScreen: View {
             service: favorites,
             store: favoritesStore
         ))
+        _progress = StateObject(wrappedValue: ProgressViewModel(
+            ownerId: userId,
+            goal: profile.goal,
+            service: weighIns,
+            store: weighInStore
+        ))
     }
 
     var body: some View {
@@ -412,6 +436,7 @@ private struct HomeScreen: View {
             mealPlan: mealPlan,
             favorites: favorites,
             shopping: shopping,
+            progress: progress,
             onEditFood: onEditFood,
             onEditSport: onEditSport,
             onOpenSettings: onOpenSettings
@@ -421,10 +446,13 @@ private struct HomeScreen: View {
                 await favorites.load()
                 // Envoie une liste cochée hors ligne lors d'une session précédente.
                 await shopping.load()
+                // Envoie une pesée saisie hors ligne lors d'une session précédente.
+                await progress.syncPending()
             }
             .onChange(of: profile) { _, newValue in
                 viewModel.update(newValue)
                 mealPlan.update(newValue)
+                progress.update(goal: newValue.goal)
             }
     }
 }
