@@ -395,44 +395,104 @@ def http_get(url: str) -> bytes:
         return response.read()
 
 
-def find_dataset() -> dict:
+def find_datasets() -> list[dict]:
+    """Jeux Ciqual publiés par l'ANSES sur data.gouv.fr (le jeu de référence d'abord)."""
+    datasets: list[dict] = []
     try:
-        return json.loads(http_get(f"{API}/datasets/{DATASET_SLUG}/"))
+        datasets.append(json.loads(http_get(f"{API}/datasets/{DATASET_SLUG}/")))
     except Exception as exc:  # noqa: BLE001 - repli sur la recherche
-        print(f"Jeu « {DATASET_SLUG} » non trouvé directement ({exc}) : recherche « ciqual ».")
-    found = json.loads(http_get(f"{API}/datasets/?q=ciqual&page_size=50"))
+        print(f"Jeu « {DATASET_SLUG} » non trouvé directement ({exc}).")
+    try:
+        found = json.loads(http_get(f"{API}/datasets/?q=ciqual&page_size=50"))
+    except Exception as exc:  # noqa: BLE001
+        print(f"Recherche « ciqual » impossible ({exc}).")
+        found = {}
     for ds in found.get("data", []):
         org = normalize_label((ds.get("organization") or {}).get("name", ""))
-        if "ciqual" in normalize_label(ds.get("title", "")) and (
-            "anses" in org or "securite sanitaire" in org
-        ):
-            return ds
-    raise CiqualError("Jeu de données Ciqual de l'ANSES introuvable sur data.gouv.fr.")
+        official = "anses" in org or "securite sanitaire" in org
+        print(f"  jeu trouvé : {ds.get('title')} | {org or 'sans organisation'} | {ds.get('page')}")
+        if official and "ciqual" in normalize_label(ds.get("title", "")):
+            if all(d.get("id") != ds.get("id") for d in datasets):
+                datasets.append(ds)
+    if not datasets:
+        raise CiqualError("Jeu de données Ciqual de l'ANSES introuvable sur data.gouv.fr.")
+    return datasets
 
 
 def _resource_date(r: dict) -> str:
     return (r.get("last_modified") or r.get("created_at") or "")[:10]
 
 
-def _candidates(dataset: dict) -> list[list[dict]]:
-    """Sources possibles, de la plus probable à la moins probable : zip XML, autre zip, XML séparés."""
-    resources = sorted(dataset.get("resources", []), key=_resource_date, reverse=True)
+def _text(r: dict) -> str:
+    return normalize_label(f"{r.get('title', '')} {r.get('format', '')} {urllib.parse.unquote(r.get('url', ''))}")
 
-    def text(r):
-        return normalize_label(f"{r.get('title', '')} {r.get('format', '')} {urllib.parse.unquote(r.get('url', ''))}")
 
-    zips = [r for r in resources if "zip" in text(r)]
-    ordered = [[r] for r in zips if "xml" in text(r)] + [[r] for r in zips if "xml" not in text(r)]
-    xmls = [r for r in resources if "xml" in text(r) and "zip" not in text(r)]
-    picked = []
-    for kind in ("alim", "compo", "const"):
-        match = next((r for r in xmls if kind in text(r) and not (kind == "alim" and "grp" in text(r))), None)
-        if match:
-            picked.append(match)
-    grp = next((r for r in xmls if "alim" in text(r) and "grp" in text(r)), None)
-    if len(picked) == 3:
-        ordered.append(picked + ([grp] if grp else []))
+def _candidates(datasets: list[dict]) -> list[tuple[dict, list[dict]]]:
+    """Sources possibles, de la plus probable à la moins probable : zip XML (le plus récent et en
+    français d'abord), autre zip, puis jeu de fichiers XML séparés."""
+    ordered: list[tuple[dict, list[dict]]] = []
+    for ds in datasets:
+        seen, resources = set(), []
+        for r in sorted(ds.get("resources", []), key=lambda r: ("francais" not in _text(r),)):
+            if r.get("url") and r["url"] not in seen:
+                seen.add(r["url"])
+                resources.append(r)
+        resources.sort(key=_resource_date, reverse=True)
+        zips = [r for r in resources if "zip" in _text(r)]
+        ordered += [(ds, [r]) for r in zips if "xml" in _text(r)]
+        ordered += [(ds, [r]) for r in zips if "xml" not in _text(r)]
+        xmls = [r for r in resources if "xml" in _text(r) and "zip" not in _text(r)]
+        picked = []
+        for kind in ("alim", "compo", "const"):
+            match = next((r for r in xmls if kind in _text(r) and not (kind == "alim" and "grp" in _text(r))), None)
+            if match:
+                picked.append(match)
+        grp = next((r for r in xmls if "alim" in _text(r) and "grp" in _text(r)), None)
+        if len(picked) == 3:
+            ordered.append((ds, picked + ([grp] if grp else [])))
+    ordered.sort(key=lambda c: max(_resource_date(r) for r in c[1]), reverse=True)
     return ordered
+
+
+def _download_urls(r: dict) -> list[tuple[str, str]]:
+    """Adresses essayées pour une ressource : l'adresse officielle, le lien stable data.gouv.fr,
+    puis la copie brute (« id_ ») du même fichier officiel archivée par Internet Archive."""
+    urls = [(r["url"], "adresse officielle de la ressource")]
+    urls.append((f"https://www.data.gouv.fr/fr/datasets/r/{r['id']}", "lien stable data.gouv.fr"))
+    if r.get("latest") and r["latest"] not in (u for u, _ in urls):
+        urls.append((r["latest"], "lien « latest » data.gouv.fr"))
+    stamp = _resource_date(r).replace("-", "") or "2020"
+    urls.append((f"https://web.archive.org/web/{stamp}id_/{r['url']}",
+                 "copie brute du fichier officiel archivée par Internet Archive (adresse officielle hors ligne)"))
+    return urls
+
+
+def _check_published_checksum(r: dict, data: bytes) -> str | None:
+    """Compare à l'empreinte publiée par data.gouv.fr si elle existe. Renvoie un texte ou None."""
+    checksum = r.get("checksum") or {}
+    kind, value = (checksum.get("type") or "").lower(), (checksum.get("value") or "").lower()
+    if kind not in ("sha1", "sha256", "md5") or not value:
+        return None
+    actual = hashlib.new(kind, data).hexdigest()
+    if actual != value:
+        raise CiqualError(f"Empreinte {kind} publiée par data.gouv.fr différente : {value} != {actual}")
+    return f"{kind} {value} (publiée par data.gouv.fr, vérifiée)"
+
+
+def _download(r: dict, validate: bool, errors: list[str]) -> tuple[str, str, bytes] | None:
+    """Télécharge une ressource à la première adresse qui répond. Avec validate (source d'un seul
+    fichier), le contenu doit être un fichier Ciqual lisible, sinon l'adresse suivante est essayée."""
+    for url, via in _download_urls(r):
+        try:
+            data = http_get(url)
+            if validate:
+                Tables({url: data})
+        except Exception as exc:  # noqa: BLE001 - adresse suivante
+            errors.append(f"{url} : {exc}")
+            print(f"  échec : {url} : {exc}")
+            continue
+        return url, via, data
+    return None
 
 
 def _version_and_date(dataset: dict, resources: list[dict]) -> tuple[str, str]:
@@ -454,19 +514,29 @@ def _version_and_date(dataset: dict, resources: list[dict]) -> tuple[str, str]:
 
 
 def discover() -> None:
-    dataset = find_dataset()
-    page = dataset.get("page") or f"https://www.data.gouv.fr/fr/datasets/{dataset.get('slug', DATASET_SLUG)}/"
-    print(f"Jeu de données : {dataset.get('title')} — {page}")
-    for r in dataset.get("resources", []):
-        print(f"  ressource : {r.get('title')} | {r.get('format')} | {_resource_date(r)} | {r.get('url')}")
-    errors = []
-    for resources in _candidates(dataset):
-        try:
-            downloaded = {r["url"]: http_get(r["url"]) for r in resources}
-            tables = Tables(downloaded)
-        except Exception as exc:  # noqa: BLE001 - on essaie la source suivante
-            errors.append(f"{', '.join(r['url'] for r in resources)} : {exc}")
+    datasets = find_datasets()
+    for ds in datasets:
+        print(f"Jeu de données : {ds.get('title')} — {ds.get('page')}")
+        for r in ds.get("resources", []):
+            print(f"  ressource : {r.get('title')} | {r.get('format')} | {_resource_date(r)} | {r.get('url')}"
+                  f" | checksum {r.get('checksum')}")
+    errors: list[str] = []
+    for dataset, resources in _candidates(datasets):
+        got = []
+        for r in resources:
+            result = _download(r, len(resources) == 1, errors)
+            if result is None:
+                break
+            got.append((r, *result))
+        if len(got) != len(resources):
             continue
+        try:
+            tables = Tables({url: data for _, url, _, data in got})
+            checks = [_check_published_checksum(r, data) for r, _, _, data in got]
+        except CiqualError as exc:
+            errors.append(str(exc))
+            continue
+        page = dataset.get("page") or f"https://www.data.gouv.fr/fr/datasets/{dataset.get('slug', DATASET_SLUG)}/"
         version, date = _version_and_date(dataset, resources)
         source = {
             "dataset": {"id": dataset.get("id"), "title": dataset.get("title"), "page": page},
@@ -475,17 +545,20 @@ def discover() -> None:
             "files": [
                 {
                     "title": r.get("title"),
-                    "url": r["url"],
+                    "official_url": r["url"],
                     "stable_url": f"https://www.data.gouv.fr/fr/datasets/r/{r['id']}",
-                    "sha256": sha256(downloaded[r["url"]]),
-                    "size": len(downloaded[r["url"]]),
+                    "url": url,
+                    "via": via,
+                    "published_checksum": check,
+                    "sha256": sha256(data),
+                    "size": len(data),
                 }
-                for r in resources
+                for (r, url, via, data), check in zip(got, checks)
             ],
         }
         SOURCE_JSON.write_text(json.dumps(source, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         CATALOG_TSV.write_text(render_catalog(tables), encoding="utf-8")
-        print(f"Source retenue : Ciqual {version} ({date}), {len(tables.alims)} aliments.")
+        print(f"Source retenue : Ciqual {version} ({date}), {len(tables.alims)} aliments, via {got[0][2]}.")
         print("Constituants :")
         for code in sorted(tables.consts):
             print(f"  {code}\t{tables.consts[code]}")
