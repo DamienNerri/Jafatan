@@ -4,11 +4,15 @@ import { adjustPortions, scaleServings } from "./adjust.ts";
 import {
   CatalogFood,
   checkPlan,
+  checkReplacement,
   dailyBounds,
   dayTotals,
   expectedMealTypes,
+  normalizeTitle,
   periodDates,
   PlanContext,
+  ReplacementContext,
+  replacementWindow,
 } from "./check.ts";
 import { MealPlanDraft, normalizeDraft } from "./schema.ts";
 
@@ -185,4 +189,83 @@ Deno.test("ajustement : après l'arrondi, chaque repas reste dans 0,75–1,25 ×
       assertEquals(r >= 0.25, true);
     }
   }
+});
+
+// --- Remplacement d'un repas (JAF-21) --------------------------------------------------------
+
+const REPLACEMENT_CTX: ReplacementContext = {
+  maxCookingMinutes: 30,
+  foods: FOODS,
+  rules: RULES,
+  targetKcal: 2000,
+  floorKcal: 1500,
+  replacedKcal: 600,
+  otherDayKcal: 1400,
+  planTitles: ["Poêlée de légumes", "Riz au poulet"],
+};
+
+function replacementRecipe(rizG: number, title = "Bol de riz et poulet grillé") {
+  return {
+    key: "remplacement",
+    title,
+    servings: 1,
+    duration_minutes: 20,
+    ingredients: [
+      { food_id: 9100, quantity: rizG, unit: "g" as const },
+      { food_id: 36017, quantity: 200, unit: "g" as const },
+    ],
+    steps: [{ text: "Cuis le riz." }],
+  };
+}
+
+Deno.test("replacementWindow : ± 10 % du repas ET total du jour dans les bornes", () => {
+  // ± 10 % : [540 ; 660] ; jour [1800 ; 2200] − 1400 → [400 ; 800].
+  assertEquals(replacementWindow(REPLACEMENT_CTX), { min: 540, max: 660 });
+  // Autres repas à 1300 : le jour impose au moins 500, le repas au moins 540.
+  const low = replacementWindow({ ...REPLACEMENT_CTX, otherDayKcal: 1300 });
+  assertEquals(low?.min, 540);
+  // Autres repas à 1250 : il faudrait 550 kcal au moins pour rester dans les bornes du jour.
+  assertEquals(replacementWindow({ ...REPLACEMENT_CTX, otherDayKcal: 1250 })?.min, 550);
+  // Plancher au-dessus de la cible − 10 % : il fixe la borne basse du jour.
+  const floor = replacementWindow({ ...REPLACEMENT_CTX, floorKcal: 1900 });
+  assertEquals(floor, { min: 540, max: 660 });
+  assertEquals(
+    replacementWindow({ ...REPLACEMENT_CTX, floorKcal: 1900, otherDayKcal: 1100 }),
+    null,
+  );
+});
+
+Deno.test("checkReplacement : recette valide → aucun problème, kcal recalculées", () => {
+  // 100 g de riz (352) + 200 g de poulet (220) = 572 kcal.
+  const r = checkReplacement(replacementRecipe(100), 1, REPLACEMENT_CTX);
+  assertEquals(r.problems, []);
+  assertEquals(Math.round(r.kcal ?? 0), 572);
+});
+
+Deno.test("checkReplacement : hors ± 10 % ou jour sous la borne basse → refus", () => {
+  const tooLow = checkReplacement(replacementRecipe(20), 1, REPLACEMENT_CTX);
+  assertEquals(tooLow.problems.map((p) => p.kind), ["calories", "calories"]);
+  const dayLow = checkReplacement(replacementRecipe(100), 1, {
+    ...REPLACEMENT_CTX,
+    otherDayKcal: 1200,
+  });
+  assertEquals(dayLow.problems.length, 1);
+  assertEquals(dayLow.problems[0].message.includes("le jour totaliserait 1772 kcal"), true);
+});
+
+Deno.test("checkReplacement : titre déjà dans le plan, portions hors bornes, aliment interdit", () => {
+  const dup = checkReplacement(replacementRecipe(100, " riz AU  poulet "), 1, REPLACEMENT_CTX);
+  assertEquals(dup.problems.map((p) => p.kind), ["structure"]);
+  const servings = checkReplacement(replacementRecipe(100), 5, REPLACEMENT_CTX);
+  assertEquals(servings.problems.some((p) => p.message.includes("portions du repas")), true);
+  const vegetarian = checkReplacement(replacementRecipe(100), 1, {
+    ...REPLACEMENT_CTX,
+    rules: { ...RULES, diet: "vegetarian" },
+  });
+  assertEquals(vegetarian.problems.some((p) => p.kind === "forbidden_food"), true);
+  assertEquals(vegetarian.kcal, null);
+});
+
+Deno.test("normalizeTitle : casse, accents et espaces ignorés", () => {
+  assertEquals(normalizeTitle("  Poêlée   de LÉGUMES "), "poelee de legumes");
 });

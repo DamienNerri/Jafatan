@@ -11,6 +11,8 @@ struct MealRowModel: Identifiable, Equatable {
 
     var title: String { recipe?.title ?? "Recette introuvable" }
     var isReplaced: Bool { meal.status == .replaced }
+    /// `true` si l'action « Propose-moi autre chose » est proposée sur cette ligne.
+    var canReplace: Bool { meal.isReplaceable }
 }
 
 /// Un jour du plan prêt à afficher.
@@ -45,6 +47,8 @@ final class MealPlanViewModel: ObservableObject {
     @Published private(set) var plan: StoredMealPlan?
     @Published private(set) var isLoading = false
     @Published private(set) var isGenerating = false
+    /// Identifiant du repas en cours de remplacement (« Propose-moi autre chose »), sinon `nil`.
+    @Published private(set) var replacingMealId: Int?
     @Published private(set) var errorMessage: String?
     /// `true` quand le serveur n'a pas pu être joint et que le plan affiché vient du cache.
     @Published private(set) var isOffline = false
@@ -142,6 +146,42 @@ final class MealPlanViewModel: ObservableObject {
             let serviceError = error as? MealPlanServiceError ?? .unknown
             errorMessage = serviceError.message
         }
+    }
+
+    /// « Propose-moi autre chose » : demande au serveur une autre recette pour ce repas, puis relit
+    /// le plan. Sans préférences alimentaires, aucun appel : on ouvre d'abord leur écran.
+    /// Ignoré pour un repas sans identifiant, déjà remplacé ou mangé, ou si un remplacement est en cours.
+    func replace(_ row: MealRowModel) async {
+        guard replacingMealId == nil, !isGenerating, row.canReplace, let mealId = row.meal.id else { return }
+        guard profile.food != nil else {
+            onNeedFoodPreferences(Self.foodPreferencesMessage)
+            return
+        }
+        guard let service else {
+            errorMessage = MealPlanServiceError.network.message
+            return
+        }
+        replacingMealId = mealId
+        errorMessage = nil
+        defer { replacingMealId = nil }
+        do {
+            try await service.replace(mealId: mealId)
+            if let latest = try await service.latestPlan() {
+                show(latest)
+            }
+            isOffline = false
+        } catch MealPlanServiceError.foodPreferencesMissing {
+            onNeedFoodPreferences(Self.foodPreferencesMessage)
+        } catch {
+            // Le plan affiché reste consultable.
+            let serviceError = error as? MealPlanServiceError ?? .unknown
+            errorMessage = serviceError.message
+        }
+    }
+
+    /// `true` pendant le remplacement de ce repas.
+    func isReplacing(_ row: MealRowModel) -> Bool {
+        row.meal.id != nil && row.meal.id == replacingMealId
     }
 
     func dismissError() {

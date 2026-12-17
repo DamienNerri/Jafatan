@@ -18,6 +18,11 @@ final class SupabaseMealPlanService: MealPlanService {
         let days: Int
     }
 
+    /// Corps envoyé à `replace-meal` : l'identifiant du repas seulement.
+    private struct ReplaceBody: Encodable {
+        let meal_id: Int
+    }
+
     /// Réponse d'erreur de la fonction : `{ "code": "…", "error": "…" }`.
     private struct ErrorBody: Decodable {
         let code: String?
@@ -31,16 +36,24 @@ final class SupabaseMealPlanService: MealPlanService {
         let meals: [PlannedMeal]
     }
 
-    private static let planColumns = "id,start_date,days,meals(date,meal_type,recipe_id,servings,status)"
+    private static let planColumns = "id,start_date,days,meals(id,date,meal_type,recipe_id,servings,status)"
     private static let recipeColumns = "id,title,servings,duration_minutes,steps,recipe_ingredients(food_id,quantity,unit)"
     private static let foodColumns =
         "id,name,aisle,kcal_per_100g,protein_g_per_100g,carbs_g_per_100g,fat_g_per_100g,unit_weight_g,density_g_per_ml"
 
     func generate(start: PlanDay, days: Int) async throws {
-        let body = GenerateBody(start_date: start.description, days: days)
+        try await invoke("generate-meal-plan", body: GenerateBody(start_date: start.description, days: days))
+    }
+
+    func replace(mealId: Int) async throws {
+        try await invoke("replace-meal", body: ReplaceBody(meal_id: mealId))
+    }
+
+    /// Appelle une fonction serveur ; ses réponses d'erreur `{ "code" }` deviennent des erreurs typées.
+    private func invoke(_ function: String, body: some Encodable) async throws {
         do {
-            // Le jeton de la session est joint par le SDK ; la fonction lit le profil avec ce jeton.
-            try await client.functions.invoke("generate-meal-plan", options: FunctionInvokeOptions(body: body))
+            // Le jeton de la session est joint par le SDK ; la fonction lit les données avec ce jeton.
+            try await client.functions.invoke(function, options: FunctionInvokeOptions(body: body))
         } catch FunctionsError.httpError(_, let data) {
             let code = (try? JSONDecoder().decode(ErrorBody.self, from: data))?.code
             throw MealPlanServiceError.fromServerCode(code)
@@ -86,7 +99,8 @@ final class SupabaseMealPlanService: MealPlanService {
                 id: row.id,
                 startDate: row.start_date,
                 days: row.days,
-                meals: row.meals,
+                // Ordre stable : un repas de remplacement suit le repas qu'il remplace.
+                meals: row.meals.sorted { ($0.id ?? 0) < ($1.id ?? 0) },
                 recipes: recipes,
                 foods: foods
             )

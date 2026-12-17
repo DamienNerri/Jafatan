@@ -238,8 +238,14 @@ final class FakeMealPlanService: MealPlanService {
     var planAfterGenerate: StoredMealPlan?
     var generateError: MealPlanServiceError?
     var latestError: MealPlanServiceError?
+    /// Plan qui devient le dernier plan après un remplacement réussi.
+    var planAfterReplace: StoredMealPlan?
+    var replaceError: MealPlanServiceError?
+    /// Si défini, `replace` attend ce signal avant de répondre (pour tester le double tap).
+    var replaceGate: (() async -> Void)?
 
     private(set) var generateCalls: [(start: PlanDay, days: Int)] = []
+    private(set) var replaceCalls: [Int] = []
     private(set) var latestCount = 0
 
     init(latest: StoredMealPlan? = nil) {
@@ -250,6 +256,13 @@ final class FakeMealPlanService: MealPlanService {
         generateCalls.append((start, days))
         if let generateError { throw generateError }
         if let planAfterGenerate { latest = planAfterGenerate }
+    }
+
+    func replace(mealId: Int) async throws {
+        replaceCalls.append(mealId)
+        if let replaceGate { await replaceGate() }
+        if let replaceError { throw replaceError }
+        if let planAfterReplace { latest = planAfterReplace }
     }
 
     func latestPlan() async throws -> StoredMealPlan? {
@@ -286,16 +299,29 @@ enum MealFixtures {
         steps: [RecipeStep(text: "Cuire à la vapeur.")],
         ingredients: [Ingredient(foodId: 2, quantity: 100, unit: .g)])
 
+    /// Le plan après remplacement du déjeuner du lundi (102) par le repas 105 (courgette vapeur).
+    static func planAfterReplacingLunch() -> StoredMealPlan {
+        let base = plan()
+        let lunch = base.meals[1]
+        let replaced = PlannedMeal(id: lunch.id, date: lunch.date, mealType: lunch.mealType,
+                                   recipeId: lunch.recipeId, servings: lunch.servings, status: .replaced)
+        var meals = base.meals
+        meals[1] = replaced
+        meals.append(PlannedMeal(id: 105, date: monday, mealType: .lunch, recipeId: 11, servings: 1))
+        return StoredMealPlan(id: base.id, startDate: base.startDate, days: base.days,
+                              meals: meals, recipes: base.recipes, foods: base.foods)
+    }
+
     static func plan(id: Int = 1, start: PlanDay = monday) -> StoredMealPlan {
         StoredMealPlan(
             id: id,
             startDate: start,
             days: 7,
             meals: [
-                PlannedMeal(date: start, mealType: .breakfast, recipeId: 11, servings: 1),
-                PlannedMeal(date: start, mealType: .lunch, recipeId: 10, servings: 1.5),
-                PlannedMeal(date: start, mealType: .dinner, recipeId: 10, servings: 1, status: .replaced),
-                PlannedMeal(date: start.adding(days: 1), mealType: .lunch, recipeId: 11, servings: 2),
+                PlannedMeal(id: 101, date: start, mealType: .breakfast, recipeId: 11, servings: 1),
+                PlannedMeal(id: 102, date: start, mealType: .lunch, recipeId: 10, servings: 1.5),
+                PlannedMeal(id: 103, date: start, mealType: .dinner, recipeId: 10, servings: 1, status: .replaced),
+                PlannedMeal(id: 104, date: start.adding(days: 1), mealType: .lunch, recipeId: 11, servings: 2),
             ],
             recipes: [riceBowl, steamed],
             foods: [rice, zucchini]

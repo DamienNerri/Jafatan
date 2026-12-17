@@ -21,25 +21,18 @@ import {
   AIUnavailableError,
   JSONSchema,
 } from "../_shared/ai/types.ts";
+import { bearerToken, isIsoDate, json, refuse } from "../_shared/http.ts";
 import {
-  detectAllergens,
-  exclusionReasons,
-  ExclusionRules,
-  freeTextFoodWords,
-} from "../_shared/foods/classify.ts";
-import { Allergen, parseFoodPreferences } from "../_shared/nutrition/food-preferences.ts";
-import {
-  ACTIVITY_LEVELS,
-  dailyCalorieFloor,
-  GOALS,
-  makeBodyProfile,
-  PACES,
-  SEXES,
-  targets,
-} from "../_shared/nutrition/targets.ts";
+  CATALOG_TOO_SMALL,
+  filterCatalog,
+  FoodRecord,
+  isRefusal,
+  MIN_CATALOG_SIZE,
+  nutritionContext,
+  ProfileRecord,
+} from "../_shared/meal-plan/context.ts";
 import { adjustPortions } from "../_shared/meal-plan/adjust.ts";
 import {
-  CatalogFood,
   checkPlan,
   CheckResult,
   expectedMealTypes,
@@ -54,28 +47,10 @@ import {
   MEAL_PLAN_PROMPT_VERSION,
 } from "../_shared/prompts/meal-plan.v1.ts";
 
-/** Ligne `profiles` lue par la fonction (colonnes métier uniquement, sans nom ni e-mail). */
-export interface ProfileRecord {
-  weight_kg: number | string;
-  height_cm: number | string;
-  age_years: number | string;
-  sex: string;
-  activity: string;
-  goal: string;
-  pace: string;
-  food_preferences: unknown;
-}
-
-/** Ligne `foods` (les colonnes numeric peuvent arriver en texte). */
-export interface FoodRecord {
-  id: number;
-  name: string;
-  aisle: string;
-  kcal_per_100g: number | string;
-  protein_g_per_100g: number | string;
-  carbs_g_per_100g: number | string;
-  fat_g_per_100g: number | string;
-}
+// Réexportés pour `index.ts`, les tests et les appelants existants.
+export { bearerToken, isIsoDate } from "../_shared/http.ts";
+export { MIN_CATALOG_SIZE } from "../_shared/meal-plan/context.ts";
+export type { FoodRecord, ProfileRecord } from "../_shared/meal-plan/context.ts";
 
 export interface CreateMealPlanArgs {
   p_start_date: string;
@@ -99,35 +74,6 @@ export interface GenerateMealPlanDeps {
 
 export const DEFAULT_DAYS = 7;
 export const MAX_DAYS = 14;
-/** En dessous, le catalogue filtré est trop pauvre pour un plan varié. */
-export const MIN_CATALOG_SIZE = 15;
-
-const JSON_HEADERS = { "Content-Type": "application/json; charset=utf-8" };
-
-function json(status: number, body: Record<string, unknown>, extra?: HeadersInit): Response {
-  const headers = new Headers(JSON_HEADERS);
-  if (extra) new Headers(extra).forEach((value, key) => headers.set(key, value));
-  return new Response(JSON.stringify(body), { status, headers });
-}
-
-function refuse(status: number, code: string, error: string): Response {
-  return json(status, { code, error });
-}
-
-/** Jeton du `Authorization: Bearer …`, ou `null` s'il est absent ou mal formé. */
-export function bearerToken(req: Request): string | null {
-  const header = req.headers.get("Authorization");
-  if (!header) return null;
-  const match = /^Bearer\s+(\S+)\s*$/i.exec(header);
-  return match ? match[1] : null;
-}
-
-/** Date `yyyy-MM-dd` réelle (pas de 2026-02-30). */
-export function isIsoDate(value: unknown): value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const t = Date.parse(`${value}T00:00:00Z`);
-  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === value;
-}
 
 export async function handleGenerateMealPlan(
   req: Request,
@@ -174,50 +120,12 @@ export async function handleGenerateMealPlan(
     console.error("generate-meal-plan : lecture du profil impossible");
     return refuse(500, "internal", "Impossible de lire ton profil. Réessaie plus tard.");
   }
-  if (!profile) {
-    return refuse(422, "profile_missing", "Complète ton profil pour générer tes menus.");
-  }
-  const { sex, activity, goal, pace } = profile;
-  if (
-    !includes(SEXES, sex) || !includes(ACTIVITY_LEVELS, activity) || !includes(GOALS, goal) ||
-    !includes(PACES, pace)
-  ) {
-    return refuse(422, "profile_invalid", "Ton profil est incomplet : mets-le à jour.");
-  }
-  let bodyProfile;
-  try {
-    bodyProfile = makeBodyProfile({
-      weightKg: Number(profile.weight_kg),
-      heightCm: Number(profile.height_cm),
-      ageYears: Number(profile.age_years),
-      sex,
-      activity,
-    });
-  } catch {
-    return refuse(422, "profile_invalid", "Ton profil est incomplet : mets-le à jour.");
-  }
-  const prefs = parseFoodPreferences(profile.food_preferences);
-  if (!prefs) {
-    return refuse(
-      422,
-      "food_preferences_missing",
-      "Renseigne tes préférences alimentaires pour générer tes menus.",
-    );
-  }
-  const goalTargets = targets(bodyProfile, goal, pace);
-  const floorKcal = dailyCalorieFloor(bodyProfile, goal);
+  const nutrition = nutritionContext(profile);
+  if (isRefusal(nutrition)) return refuse(nutrition.status, nutrition.code, nutrition.error);
+  const { goal, prefs, allergens, rules, floorKcal } = nutrition;
+  const goalTargets = nutrition.targets;
 
   // --- Catalogue filtré en code -----------------------------------------------------------
-  // Le texte libre ne peut qu'AJOUTER des exclusions (allergènes reconnus, aliments nommés).
-  const allergens = new Set<Allergen>([
-    ...prefs.allergens,
-    ...detectAllergens(prefs.otherIntolerances),
-  ]);
-  const rules: ExclusionRules = {
-    diet: prefs.diet,
-    allergens,
-    refused: [...prefs.refusedFoods, ...freeTextFoodWords(prefs.otherIntolerances)],
-  };
   let foods: FoodRecord[];
   try {
     foods = await deps.loadFoods(jwt);
@@ -225,14 +133,9 @@ export async function handleGenerateMealPlan(
     console.error("generate-meal-plan : lecture des aliments impossible");
     return refuse(500, "internal", "Impossible de lire la base d'aliments. Réessaie plus tard.");
   }
-  const allFoods = foods.map(toCatalogFood).filter((f): f is CatalogFood => f !== null);
-  const catalog = allFoods.filter((f) => exclusionReasons(f, rules).length === 0);
+  const { allFoods, catalog } = filterCatalog(foods, rules);
   if (catalog.length < MIN_CATALOG_SIZE) {
-    return refuse(
-      422,
-      "catalog_too_small",
-      "Avec tes allergies et aliments refusés, il reste trop peu d'aliments pour un menu varié.",
-    );
+    return refuse(CATALOG_TOO_SMALL.status, CATALOG_TOO_SMALL.code, CATALOG_TOO_SMALL.error);
   }
 
   const ctx: PlanContext = {
@@ -358,21 +261,6 @@ async function attempt(
   return { draft, check, problems: check.problems.map((p) => p.message) };
 }
 
-function toCatalogFood(f: FoodRecord): CatalogFood | null {
-  const food: CatalogFood = {
-    id: f.id,
-    name: f.name,
-    aisle: f.aisle,
-    kcalPer100g: Number(f.kcal_per_100g),
-    proteinGPer100g: Number(f.protein_g_per_100g),
-    carbsGPer100g: Number(f.carbs_g_per_100g),
-    fatGPer100g: Number(f.fat_g_per_100g),
-  };
-  const values = [food.kcalPer100g, food.proteinGPer100g, food.carbsGPer100g, food.fatGPer100g];
-  if (!Number.isInteger(food.id) || typeof food.name !== "string") return null;
-  return values.every((v) => Number.isFinite(v) && v >= 0) ? food : null;
-}
-
 /** Lignes envoyées à `create_meal_plan` : seules les recettes utilisées sont enregistrées. */
 export function toRpcArgs(
   draft: MealPlanDraft,
@@ -404,8 +292,4 @@ export function toRpcArgs(
       }))
     ),
   };
-}
-
-function includes<T extends string>(list: readonly T[], value: unknown): value is T {
-  return typeof value === "string" && (list as readonly string[]).includes(value);
 }

@@ -2,21 +2,44 @@ import SwiftUI
 import JafatanCore
 
 /// Ligne d'un repas : type, titre de la recette, kcal et macros calculés en code.
-/// Un tap ouvre le détail de la recette.
+/// Un tap ouvre le détail de la recette ; un appui long sur un repas prévu propose
+/// « Propose-moi autre chose ».
 struct MealRowView: View {
     let row: MealRowModel
     let plan: StoredMealPlan
+    @ObservedObject var viewModel: MealPlanViewModel
+
+    static let replaceTitle = "Propose-moi autre chose"
 
     var body: some View {
-        if let recipe = row.recipe {
-            NavigationLink {
-                RecipeDetailView(viewModel: RecipeDetailViewModel(recipe: recipe, meal: row.meal, plan: plan))
-            } label: {
-                content(showChevron: true)
+        Group {
+            if let recipe = row.recipe {
+                NavigationLink {
+                    RecipeDetailView(viewModel: RecipeDetailViewModel(recipe: recipe, meal: row.meal, plan: plan))
+                } label: {
+                    content(showChevron: true)
+                }
+                .buttonStyle(.plain)
+            } else {
+                content(showChevron: false)
             }
-            .buttonStyle(.plain)
-        } else {
-            content(showChevron: false)
+        }
+        .contextMenu {
+            if row.canReplace {
+                Button {
+                    Task { await viewModel.replace(row) }
+                } label: {
+                    Label(Self.replaceTitle, systemImage: "arrow.triangle.2.circlepath")
+                }
+                .disabled(viewModel.replacingMealId != nil)
+            }
+        }
+        .accessibilityActions {
+            if row.canReplace && viewModel.replacingMealId == nil {
+                Button(Self.replaceTitle) {
+                    Task { await viewModel.replace(row) }
+                }
+            }
         }
     }
 
@@ -40,7 +63,11 @@ struct MealRowView: View {
                 }
             }
             Spacer(minLength: 8)
-            if let values = row.values {
+            if viewModel.isReplacing(row) {
+                ProgressView()
+                    .tint(Color.accentColor)
+                    .accessibilityLabel("On te cherche une autre recette…")
+            } else if let values = row.values {
                 Text(MealPlanViewModel.kcalText(values))
                     .font(.jafNumber(.subheadline))
                     .foregroundStyle(Color.jafTextPrimary)
@@ -96,7 +123,7 @@ struct DayCard: View {
                     .foregroundStyle(Color.jafTextSecondary)
             } else {
                 ForEach(day.meals) { row in
-                    MealRowView(row: row, plan: plan)
+                    MealRowView(row: row, plan: plan, viewModel: viewModel)
                     if row.id != day.meals.last?.id {
                         Divider()
                     }

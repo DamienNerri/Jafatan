@@ -176,6 +176,143 @@ final class MealPlanViewModelTests: XCTestCase {
         XCTAssertNil(viewModel.errorMessage)
     }
 
+    // MARK: - Remplacement d'un repas (« Propose-moi autre chose »)
+
+    private func lunchRow(_ viewModel: MealPlanViewModel) throws -> MealRowModel {
+        try XCTUnwrap(viewModel.todayModel?.meals.first { $0.meal.id == 102 })
+    }
+
+    func testReplaceWithoutFoodPreferencesNeverCallsServiceAndRedirects() async throws {
+        let plan = MealFixtures.plan()
+        let service = FakeMealPlanService()
+        var messages: [String] = []
+        let viewModel = makeViewModel(
+            profile: Fixtures.profile(food: nil),
+            service: service,
+            store: InMemoryMealPlanStore(stored: cached(plan)),
+            onNeedFoodPreferences: { messages.append($0) }
+        )
+
+        let row = try lunchRow(viewModel)
+        await viewModel.replace(row)
+
+        XCTAssertTrue(service.replaceCalls.isEmpty)
+        XCTAssertEqual(service.latestCount, 0)
+        XCTAssertEqual(messages, [MealPlanViewModel.foodPreferencesMessage])
+        XCTAssertEqual(viewModel.plan, plan)
+        XCTAssertNil(viewModel.replacingMealId)
+    }
+
+    func testReplaceSuccessReloadsAndCachesPlan() async throws {
+        let after = MealFixtures.planAfterReplacingLunch()
+        let service = FakeMealPlanService(latest: MealFixtures.plan())
+        service.planAfterReplace = after
+        let store = InMemoryMealPlanStore()
+        let viewModel = makeViewModel(service: service, store: store)
+        await viewModel.load()
+
+        let row = try lunchRow(viewModel)
+        await viewModel.replace(row)
+
+        XCTAssertEqual(service.replaceCalls, [102])
+        XCTAssertEqual(viewModel.plan, after)
+        XCTAssertEqual(store.stored?.plan, after)
+        XCTAssertNil(viewModel.replacingMealId)
+        XCTAssertNil(viewModel.errorMessage)
+        // L'ancien déjeuner est barré et n'est plus compté ; le nouveau suit, prêt à être remplacé.
+        let today = try XCTUnwrap(viewModel.todayModel)
+        let lunches = today.meals.filter { $0.meal.mealType == .lunch }
+        XCTAssertEqual(lunches.map { $0.meal.id }, [102, 105])
+        XCTAssertTrue(lunches[0].isReplaced)
+        XCTAssertFalse(lunches[0].canReplace)
+        XCTAssertTrue(lunches[1].canReplace)
+        XCTAssertEqual(today.total?.kcal ?? 0, 200, accuracy: 1e-9)
+    }
+
+    func testReplaceNetworkErrorShowsMessageAndKeepsPlan() async throws {
+        let plan = MealFixtures.plan()
+        let service = FakeMealPlanService(latest: plan)
+        let viewModel = makeViewModel(service: service)
+        await viewModel.load()
+        service.replaceError = .network
+
+        let row = try lunchRow(viewModel)
+        await viewModel.replace(row)
+
+        XCTAssertEqual(viewModel.errorMessage, MealPlanServiceError.network.message)
+        XCTAssertEqual(viewModel.plan, plan)
+        XCTAssertNil(viewModel.replacingMealId)
+    }
+
+    func testReplaceInvalidShowsClearMessage() async throws {
+        let service = FakeMealPlanService(latest: MealFixtures.plan())
+        let viewModel = makeViewModel(service: service)
+        await viewModel.load()
+        service.replaceError = .replacementInvalid
+
+        let row = try lunchRow(viewModel)
+        await viewModel.replace(row)
+
+        XCTAssertEqual(viewModel.errorMessage, MealPlanServiceError.replacementInvalid.message)
+    }
+
+    func testDoubleTapReplacesOnlyOnce() async throws {
+        let service = FakeMealPlanService(latest: MealFixtures.plan())
+        let viewModel = makeViewModel(service: service)
+        await viewModel.load()
+        let row = try lunchRow(viewModel)
+
+        var release: CheckedContinuation<Void, Never>?
+        var started: CheckedContinuation<Void, Never>?
+        service.replaceGate = {
+            await withCheckedContinuation { continuation in
+                release = continuation
+                started?.resume()
+            }
+        }
+        let first = Task { await viewModel.replace(row) }
+        await withCheckedContinuation { continuation in started = continuation }
+
+        XCTAssertEqual(viewModel.replacingMealId, 102)
+        XCTAssertTrue(viewModel.isReplacing(row))
+        await viewModel.replace(row) // second tap pendant le premier remplacement
+        XCTAssertEqual(service.replaceCalls, [102])
+
+        release?.resume()
+        await first.value
+        XCTAssertNil(viewModel.replacingMealId)
+        XCTAssertEqual(service.replaceCalls, [102])
+    }
+
+    func testReplacedOrUnidentifiedMealsAreIgnored() async throws {
+        let service = FakeMealPlanService(latest: MealFixtures.plan())
+        let viewModel = makeViewModel(service: service)
+        await viewModel.load()
+        let dinner = try XCTUnwrap(viewModel.todayModel?.meals.first { $0.meal.mealType == .dinner })
+        XCTAssertFalse(dinner.canReplace)
+        await viewModel.replace(dinner)
+
+        let base = MealFixtures.plan().meals[0]
+        let noId = MealRowModel(
+            id: 0,
+            meal: PlannedMeal(date: base.date, mealType: base.mealType, recipeId: base.recipeId, servings: 1),
+            recipe: nil,
+            values: nil
+        )
+        XCTAssertFalse(noId.canReplace)
+        await viewModel.replace(noId)
+
+        XCTAssertTrue(service.replaceCalls.isEmpty)
+    }
+
+    func testServerCodesMapToReplaceErrors() {
+        XCTAssertEqual(MealPlanServiceError.fromServerCode("meal_not_found"), .mealNotFound)
+        XCTAssertEqual(MealPlanServiceError.fromServerCode("meal_not_replaceable"), .mealNotReplaceable)
+        XCTAssertEqual(MealPlanServiceError.fromServerCode("replacement_invalid"), .replacementInvalid)
+        XCTAssertEqual(MealPlanServiceError.fromServerCode("meal_values_unknown"), .replacementInvalid)
+        XCTAssertEqual(MealPlanServiceError.fromServerCode("food_preferences_missing"), .foodPreferencesMissing)
+    }
+
     // MARK: - Affichage (calculs en code)
 
     func testTodayTotalsMatchCoreCalculation() async throws {
