@@ -100,7 +100,7 @@ Tests (faux fournisseurs, aucun appel réseau, aucune clé nécessaire) :
 
 ```sh
 cd supabase/functions
-deno fmt --check && deno lint && deno test --no-prompt
+deno fmt --check && deno lint && deno test --no-prompt --allow-read=../migrations
 ```
 
 La CI (job `deno`) fait exactement la même chose.
@@ -113,3 +113,17 @@ Appelée par l'écran Réglages de l'app (`POST`, jeton de session dans `Authori
 - Sans jeton ou jeton invalide : 401. Autre méthode que POST : 405. Échec de suppression : 500 avec un message générique.
 - `SUPABASE_URL` et `SUPABASE_SERVICE_ROLE_KEY` sont fournies d'office par Supabase aux fonctions : aucun secret à créer, la clé service role ne quitte jamais le serveur.
 - Logique pure dans `handler.ts` (testée par `handler_test.ts`, sans réseau) ; `index.ts` branche le vrai client Supabase.
+
+## Génération du plan de repas (`functions/generate-meal-plan/`, JAF-19)
+
+Appelée par l'app (`POST`, jeton de session dans `Authorization: Bearer …`, corps `{ "start_date": "yyyy-MM-dd", "days": 7 }`, `days` de 1 à 14, 7 par défaut).
+
+- **Aucune clé service role** : profil, aliments et enregistrement passent par le client Supabase créé avec le jeton de l'appelant (RLS). `SUPABASE_URL` et `SUPABASE_ANON_KEY` sont fournies d'office ; `MISTRAL_API_KEY` (et `GEMINI_API_KEY`) sont déjà des secrets Supabase.
+- **Cibles calculées en code** (`_shared/nutrition/targets.ts`, portage exact de `NutritionCalculator` : mêmes planchers 1500/1200 kcal, mêmes vitesses, mêmes arrondis, mêmes tests), jamais reçues de l'app ni de l'IA.
+- **Préférences revalidées** (`_shared/nutrition/food-preferences.ts`, mêmes clés et bornes que `FoodPreferences.swift`, tout ou rien) : absentes, `{}` ou illisibles → `422 food_preferences_missing`, **sans appel à l'IA**.
+- **Catalogue filtré en code** (`_shared/foods/classify.ts`) : allergènes, régime et aliments refusés, calculés à partir du nom Ciqual normalisé et du rayon, par mots-clés. Prudence : un aliment composé ou transformé (pain, biscuit, sauce, pâte à tarte, charcuterie, chocolat, mélange d'épices…) ou un rayon sans espèce reconnue est de **composition inconnue** et exclu dès qu'un allergène est coché ; les faux positifs sont acceptés (ex. « pâtes sèches » marquées sulfites). Le texte libre « autres intolérances » ne peut qu'**ajouter** des exclusions (allergènes reconnus, aliments nommés). Une matière grasse non précisée (« avec matière grasse ») ou un indice de produit de la mer sans espèce reconnue (filet, pané, fumé…), quel que soit le rayon, rend aussi la composition inconnue. **Catalogue réel figé** : `catalog_test.ts` compare chaque aliment des migrations `insert into public.foods` à son classement vérifié dans `catalog_expected.ts` ; un aliment ajouté, renommé ou changé de rayon (par exemple après le workflow `ciqual-import`) fait échouer la CI tant que son classement n'a pas été vérifié puis recopié.
+- **Prompt versionné** (`_shared/prompts/meal-plan.v1.ts`, `MEAL_PLAN_PROMPT_VERSION`) d'après la fiche « Agent Repas et recettes » : aucun nom, e-mail ni identifiant ; aliments refusés et autres intolérances dans un bloc délimité, encodé en JSON, annoncé comme des données et jamais comme des consignes. Toute modification du texte = nouvelle version.
+- **Contrôle en code** (`_shared/meal-plan/check.ts`) : chaque `food_id` appartient au catalogue filtré, allergènes/régime/refus revérifiés sur chaque ingrédient, temps de cuisine, période, repas par jour (3 : petit-déjeuner, déjeuner, dîner ; 4-5 : + collations), totaux recalculés depuis `foods` (formule de `RecipeNutritionCalculator`), chaque jour à ± 10 % de la cible et jamais sous le plancher. Unité : grammes uniquement (pas encore de poids unitaires ni de densités).
+- **En cas de refus** : une seule nouvelle demande listant les problèmes, puis ajustement des portions en code (`adjust.ts`, écart calorique uniquement, facteur borné à 0,75-1,25, portions au quart sans sortir de 0,75-1,25 × la portion d'origine), puis `422 plan_invalid`. Un allergène, un aliment inconnu ou refusé n'est jamais « ajusté ». IA indisponible : `503 ai_unavailable`.
+- **Enregistrement** : `rpc("create_meal_plan")` (migration `20261218000000_create_meal_plan_fn.sql`), `SECURITY INVOKER`, une seule transaction (recettes, ingrédients, plan, repas), exécutable par `authenticated` uniquement. Réponse : `200 { "plan_id", "prompt_version" }`.
+- Autres réponses : `401` (jeton absent ou invalide), `405`, `400` (corps invalide), `422 profile_missing` / `profile_invalid` / `catalog_too_small` / `personal_data` (e-mail saisi dans les préférences).
