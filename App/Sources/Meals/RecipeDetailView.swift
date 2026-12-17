@@ -5,6 +5,7 @@ import JafatanCore
 /// Le cœur de la barre de navigation ajoute ou retire la recette des favoris.
 struct RecipeDetailView: View {
     @StateObject private var viewModel: RecipeDetailViewModel
+    @State private var isCooking = false
 
     init(viewModel: RecipeDetailViewModel) {
         _viewModel = StateObject(wrappedValue: viewModel)
@@ -28,6 +29,16 @@ struct RecipeDetailView: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(Color.jafTextSecondary)
+
+                Button {
+                    isCooking = true
+                } label: {
+                    Label("Lancer le mode cuisine", systemImage: "frying.pan")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.accentColor)
 
                 if let error = viewModel.favoriteError {
                     ErrorLabel(message: error)
@@ -83,6 +94,9 @@ struct RecipeDetailView: View {
         }
         .background(Color.jafBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .fullScreenCover(isPresented: $isCooking) {
+            CookingModeView(viewModel: viewModel.cookingModeViewModel(screen: UIApplicationScreenAwake()))
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 if viewModel.canFavorite {
