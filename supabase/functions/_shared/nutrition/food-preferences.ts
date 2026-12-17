@@ -136,7 +136,7 @@ function isIntIn(value: unknown, range: { min: number; max: number }): value is 
 const segmenter = new Intl.Segmenter("fr", { granularity: "grapheme" });
 
 /** Nombre de caractères perçus (comme `String.count` en Swift). */
-function graphemeCount(text: string): number {
+export function graphemeCount(text: string): number {
   let n = 0;
   for (const _ of segmenter.segment(text)) n++;
   return n;
