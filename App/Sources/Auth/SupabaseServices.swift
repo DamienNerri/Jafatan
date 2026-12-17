@@ -7,6 +7,7 @@ struct SupabaseServices {
     let profiles: SupabaseRemoteProfileStore
     let mealPlans: SupabaseMealPlanService
     let favorites: SupabaseFavoritesService
+    let mealLogs: SupabaseMealLogService
 
     init(config: AppConfig) {
         let client = SupabaseClient(supabaseURL: config.supabaseURL, supabaseKey: config.supabaseAnonKey)
@@ -14,6 +15,7 @@ struct SupabaseServices {
         profiles = SupabaseRemoteProfileStore(client: client)
         mealPlans = SupabaseMealPlanService(client: client)
         favorites = SupabaseFavoritesService(client: client)
+        mealLogs = SupabaseMealLogService(client: client)
     }
 
     /// Services prêts à l'emploi, ou `nil` si `Config/Secrets.xcconfig` n'est pas rempli.

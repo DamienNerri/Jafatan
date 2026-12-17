@@ -161,4 +161,89 @@ final class MealPlanContentTests: XCTestCase {
         let data = try JSONEncoder().encode(plan)
         XCTAssertEqual(try JSONDecoder().decode(StoredMealPlan.self, from: data), plan)
     }
+
+    // MARK: - Repas notés (JAF-23)
+
+    func testDayTotalIgnoresSkippedMeal() throws {
+        let plan = makePlan(meals: [
+            PlannedMeal(id: 1, date: monday, mealType: .breakfast, recipeId: 11, servings: 1, status: .skipped),
+            PlannedMeal(id: 2, date: monday, mealType: .lunch, recipeId: 10, servings: 1.5),
+        ])
+        // Le petit-déjeuner sauté (100 kcal) n'est pas compté : seul le déjeuner (375 kcal) reste.
+        try assertClose(MealPlanCalculator.dayTotal(monday, in: plan).kcal, 375)
+    }
+
+    func testDayTotalUsesLogValuesForEatenMeal() throws {
+        let plan = StoredMealPlan(
+            id: 1, startDate: monday, days: 7,
+            meals: [
+                PlannedMeal(id: 1, date: monday, mealType: .breakfast, recipeId: 11, servings: 1, status: .eaten),
+                PlannedMeal(id: 2, date: monday, mealType: .lunch, recipeId: 10, servings: 1.5),
+            ],
+            recipes: [recipe10, recipe11],
+            foods: [foodA, foodB],
+            logs: [MealLogRecord(mealId: 1, kcal: 520, proteinG: 20, carbsG: 60, fatG: 18)]
+        )
+        let total = try MealPlanCalculator.dayTotal(monday, in: plan)
+        // Ce qui a vraiment été mangé (520) au lieu des 100 kcal prévues, + déjeuner 375.
+        assertClose(total.kcal, 895)
+        assertClose(total.proteinG, 38.75)
+        // Les valeurs PRÉVUES du repas, elles, ne changent pas.
+        try assertClose(MealPlanCalculator.values(of: plan.meals[0], in: plan).kcal, 100)
+    }
+
+    func testEatenMealWithoutLogUsesPlannedValues() throws {
+        let meal = PlannedMeal(id: 1, date: monday, mealType: .breakfast, recipeId: 11, servings: 1, status: .eaten)
+        let plan = makePlan(meals: [meal])
+        try assertClose(MealPlanCalculator.countedValues(of: meal, in: plan).kcal, 100)
+    }
+
+    func testDecodesSkippedStatusAndPlannedServings() throws {
+        let json = """
+        {"id": 7, "date": "2026-12-21", "meal_type": "dinner", "recipe_id": 10, "servings": 0.75,
+         "status": "skipped", "planned_servings": 1}
+        """
+        let meal = try JSONDecoder().decode(PlannedMeal.self, from: Data(json.utf8))
+        XCTAssertEqual(meal.status, .skipped)
+        XCTAssertEqual(meal.plannedServings, 1)
+        XCTAssertEqual(meal.baseServings, 1)
+        XCTAssertFalse(meal.isLoggable)
+        XCTAssertFalse(meal.isReplaceable)
+    }
+
+    func testBaseServingsDefaultsToServings() {
+        let meal = PlannedMeal(id: 3, date: monday, mealType: .lunch, recipeId: 10, servings: 1.5)
+        XCTAssertNil(meal.plannedServings)
+        XCTAssertEqual(meal.baseServings, 1.5)
+        XCTAssertTrue(meal.isLoggable)
+        XCTAssertFalse(PlannedMeal(date: monday, mealType: .lunch, recipeId: 10, servings: 1).isLoggable)
+    }
+
+    func testPlanCachedBeforeLogsStillDecodes() throws {
+        let json = """
+        {"id": 1, "start_date": "2026-12-21", "days": 7, "meals": [], "recipes": [], "foods": []}
+        """
+        let plan = try JSONDecoder().decode(StoredMealPlan.self, from: Data(json.utf8))
+        XCTAssertEqual(plan.logs, [])
+    }
+
+    func testDecodesSupabaseMealLogRow() throws {
+        let json = """
+        [{"meal_id": 4, "kcal": 504.0, "protein_g": 17.25, "carbs_g": 98.7, "fat_g": 2.7}]
+        """
+        let logs = try JSONDecoder().decode([MealLogRecord].self, from: Data(json.utf8))
+        XCTAssertEqual(logs, [MealLogRecord(mealId: 4, kcal: 504, proteinG: 17.25, carbsG: 98.7, fatG: 2.7)])
+    }
+
+    func testPlanWithLogsSurvivesJSONRoundTrip() throws {
+        let plan = StoredMealPlan(
+            id: 1, startDate: monday, days: 7,
+            meals: [PlannedMeal(id: 1, date: monday, mealType: .lunch, recipeId: 10, servings: 0.75,
+                                status: .planned, plannedServings: 1)],
+            recipes: [recipe10], foods: [foodA, foodB],
+            logs: [MealLogRecord(mealId: 1, kcal: 300, proteinG: 1, carbsG: 2, fatG: 3)]
+        )
+        let data = try JSONEncoder().encode(plan)
+        XCTAssertEqual(try JSONDecoder().decode(StoredMealPlan.self, from: data), plan)
+    }
 }

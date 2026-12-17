@@ -11,7 +11,8 @@ struct JafatanApp: App {
                 remote: services?.profiles,
                 auth: services?.auth,
                 mealPlans: services?.mealPlans,
-                favorites: services?.favorites
+                favorites: services?.favorites,
+                mealLogs: services?.mealLogs
             )
         }
     }

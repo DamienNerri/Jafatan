@@ -54,9 +54,44 @@ public struct Recipe: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Valeurs d'une entrée du journal alimentaire liée à un repas du plan (table `meal_logs`) :
+/// ce qui a vraiment été mangé, calculé par JafatanCore au moment de noter le repas (JAF-23).
+public struct MealLogRecord: Codable, Equatable, Sendable {
+    public let mealId: Int
+    public let kcal: Double
+    public let proteinG: Double
+    public let carbsG: Double
+    public let fatG: Double
+
+    public init(mealId: Int, kcal: Double, proteinG: Double, carbsG: Double, fatG: Double) {
+        self.mealId = mealId
+        self.kcal = kcal
+        self.proteinG = proteinG
+        self.carbsG = carbsG
+        self.fatG = fatG
+    }
+
+    public init(mealId: Int, values: NutritionValues) {
+        self.init(mealId: mealId, kcal: values.kcal, proteinG: values.proteinG, carbsG: values.carbsG, fatG: values.fatG)
+    }
+
+    public var values: NutritionValues {
+        NutritionValues(kcal: kcal, proteinG: proteinG, carbsG: carbsG, fatG: fatG)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case mealId = "meal_id"
+        case kcal
+        case proteinG = "protein_g"
+        case carbsG = "carbs_g"
+        case fatG = "fat_g"
+    }
+}
+
 /// Un plan de repas complet, tel que relu sur le serveur et gardé en cache pour le mode hors ligne :
-/// les repas, les recettes utilisées et les aliments de leurs ingrédients.
-/// Aucune valeur nutritionnelle n'y est stockée : tout est recalculé en code depuis `foods`.
+/// les repas, les recettes utilisées, les aliments de leurs ingrédients et les entrées du journal
+/// liées aux repas. Les valeurs des repas prévus sont recalculées en code depuis `foods` ; celles
+/// des repas notés viennent du journal (calculées par JafatanCore au moment de les noter).
 public struct StoredMealPlan: Codable, Equatable, Sendable {
     public let id: Int
     public let startDate: PlanDay
@@ -64,14 +99,25 @@ public struct StoredMealPlan: Codable, Equatable, Sendable {
     public let meals: [PlannedMeal]
     public let recipes: [Recipe]
     public let foods: [Food]
+    /// Entrées du journal liées aux repas du plan (vide pour un plan en cache d'avant JAF-23).
+    public let logs: [MealLogRecord]
 
-    public init(id: Int, startDate: PlanDay, days: Int, meals: [PlannedMeal], recipes: [Recipe], foods: [Food]) {
+    public init(
+        id: Int,
+        startDate: PlanDay,
+        days: Int,
+        meals: [PlannedMeal],
+        recipes: [Recipe],
+        foods: [Food],
+        logs: [MealLogRecord] = []
+    ) {
         self.id = id
         self.startDate = startDate
         self.days = days
         self.meals = meals
         self.recipes = recipes
         self.foods = foods
+        self.logs = logs
     }
 
     enum CodingKeys: String, CodingKey {
@@ -81,6 +127,23 @@ public struct StoredMealPlan: Codable, Equatable, Sendable {
         case meals
         case recipes
         case foods
+        case logs
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(Int.self, forKey: .id)
+        startDate = try container.decode(PlanDay.self, forKey: .startDate)
+        days = try container.decode(Int.self, forKey: .days)
+        meals = try container.decode([PlannedMeal].self, forKey: .meals)
+        recipes = try container.decode([Recipe].self, forKey: .recipes)
+        foods = try container.decode([Food].self, forKey: .foods)
+        logs = try container.decodeIfPresent([MealLogRecord].self, forKey: .logs) ?? []
+    }
+
+    /// Entrées du journal du repas `mealId`.
+    public func logs(forMeal mealId: Int) -> [MealLogRecord] {
+        logs.filter { $0.mealId == mealId }
     }
 
     /// Les jours couverts par le plan, dans l'ordre.
@@ -139,11 +202,39 @@ public enum MealPlanCalculator {
         )
     }
 
-    /// Total d'un jour : somme des repas prévus ou mangés. Un repas remplacé n'est pas compté.
+    /// Valeurs à compter pour un repas dans le total du jour : pour un repas mangé noté dans le
+    /// journal, ce qui a vraiment été mangé ; sinon les valeurs prévues ; zéro pour un repas
+    /// remplacé ou sauté.
+    public static func countedValues(of meal: PlannedMeal, in plan: StoredMealPlan) throws -> NutritionValues {
+        switch meal.status {
+        case .replaced, .skipped:
+            return .zero
+        case .eaten:
+            if let id = meal.id {
+                let logs = plan.logs(forMeal: id)
+                if !logs.isEmpty {
+                    var total = NutritionValues.zero
+                    for log in logs {
+                        total.kcal += log.kcal
+                        total.proteinG += log.proteinG
+                        total.carbsG += log.carbsG
+                        total.fatG += log.fatG
+                    }
+                    return total
+                }
+            }
+            return try values(of: meal, in: plan)
+        case .planned:
+            return try values(of: meal, in: plan)
+        }
+    }
+
+    /// Total d'un jour : somme des repas prévus ou mangés (valeurs du journal pour un repas noté).
+    /// Un repas remplacé ou sauté n'est pas compté.
     public static func dayTotal(_ day: PlanDay, in plan: StoredMealPlan) throws -> NutritionValues {
         var total = NutritionValues.zero
-        for meal in plan.meals(on: day) where meal.status != .replaced {
-            let values = try values(of: meal, in: plan)
+        for meal in plan.meals(on: day) where meal.status != .replaced && meal.status != .skipped {
+            let values = try countedValues(of: meal, in: plan)
             total.kcal += values.kcal
             total.proteinG += values.proteinG
             total.carbsG += values.carbsG

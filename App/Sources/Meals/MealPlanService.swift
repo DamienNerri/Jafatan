@@ -29,6 +29,8 @@ enum MealPlanServiceError: Error, Equatable {
     case favoriteNotFound
     case favoriteNotAllowed
     case favoriteDoesNotFit
+    case mealNotLoggable
+    case logInvalid
     case unknown
 
     var message: String {
@@ -59,6 +61,10 @@ enum MealPlanServiceError: Error, Equatable {
             return "Cette recette ne colle plus à tes préférences (allergies, aliments refusés ou temps de cuisine). Choisis-en une autre !"
         case .favoriteDoesNotFit:
             return "Cette recette ne rentre pas dans les calories de ce repas, même en ajustant les portions. Essaie un autre favori !"
+        case .mealNotLoggable:
+            return "Ce repas est déjà noté ou remplacé. Tire vers le bas pour actualiser ton plan."
+        case .logInvalid:
+            return "On n'a pas pu enregistrer ce repas. Vérifie la quantité et réessaie."
         case .unknown:
             return "Oups, ça n'a pas marché. Réessaie plus tard."
         }

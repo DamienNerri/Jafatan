@@ -110,6 +110,8 @@ public enum MealStatus: String, Codable, CaseIterable, Sendable {
     case eaten
     /// Remplacé par autre chose.
     case replaced
+    /// Sauté (JAF-23) : ne compte pas dans le total du jour.
+    case skipped
 }
 
 /// Un repas d'un plan (table `meals`).
@@ -123,6 +125,9 @@ public struct PlannedMeal: Codable, Equatable, Sendable {
     /// Nombre de portions de la recette prévues pour ce repas.
     public let servings: Double
     public let status: MealStatus
+    /// Portions d'origine d'un repas ajusté après un repas noté (JAF-23), `nil` s'il n'a jamais été
+    /// ajusté. Base des ± 30 % de `DayAdjustment`.
+    public let plannedServings: Double?
 
     public init(
         id: Int? = nil,
@@ -130,7 +135,8 @@ public struct PlannedMeal: Codable, Equatable, Sendable {
         mealType: MealType,
         recipeId: Int,
         servings: Double,
-        status: MealStatus = .planned
+        status: MealStatus = .planned,
+        plannedServings: Double? = nil
     ) {
         self.id = id
         self.date = date
@@ -138,6 +144,7 @@ public struct PlannedMeal: Codable, Equatable, Sendable {
         self.recipeId = recipeId
         self.servings = servings
         self.status = status
+        self.plannedServings = plannedServings
     }
 
     enum CodingKeys: String, CodingKey {
@@ -147,6 +154,7 @@ public struct PlannedMeal: Codable, Equatable, Sendable {
         case recipeId = "recipe_id"
         case servings
         case status
+        case plannedServings = "planned_servings"
     }
 
     public init(from decoder: Decoder) throws {
@@ -157,6 +165,18 @@ public struct PlannedMeal: Codable, Equatable, Sendable {
         recipeId = try container.decode(Int.self, forKey: .recipeId)
         servings = try container.decode(Double.self, forKey: .servings)
         status = try container.decode(MealStatus.self, forKey: .status)
+        plannedServings = try container.decodeIfPresent(Double.self, forKey: .plannedServings)
+    }
+
+    /// Portions de référence pour l'ajustement : les portions d'origine, sinon les portions actuelles.
+    public var baseServings: Double {
+        plannedServings ?? servings
+    }
+
+    /// `true` si ce repas peut être noté (« Mangé comme prévu », « Autre chose », « Sauté ») :
+    /// prévu et identifié.
+    public var isLoggable: Bool {
+        id != nil && status == .planned
     }
 
     /// `true` si ce repas peut être remplacé (« Propose-moi autre chose ») : prévu et identifié.

@@ -148,3 +148,12 @@ Appelée par l'app quand l'utilisateur choisit « Mettre une recette favorite »
 - **Portions calculées en code** (`servingsForWindow` de `_shared/meal-plan/adjust.ts`, même règle que `FavoritePlacement` dans JafatanCore) : fenêtre `replacementWindow` (± 10 % du repas remplacé, total du jour dans les bornes journalières, **jamais sous le plancher**), milieu visé, arrondi au quart, bornes 0,25-4 portions arrondies vers l'intérieur de la fenêtre. Aucune portion possible → `422 favorite_does_not_fit`.
 - **Enregistrement** : `rpc("place_favorite_meal")` (migration `20261220000000_place_favorite_fn.sql`), `SECURITY INVOKER`, une transaction : verrou sur le repas, recette favorite revérifiée, ancien repas → `replaced`, nouveau repas `planned` avec la recette **existante** (aucune copie). Réponse : `200 { "meal_id", "servings" }`.
 - La liste des favoris, l'ajout et le retrait passent directement par la table `favorite_recipes` (RLS existante, aucune nouvelle table).
+
+## Noter un repas et ajuster la journée (`rpc("log_meal")`, JAF-23)
+
+Appelée directement par l'app (pas de fonction serveur, **aucun appel à l'IA**) quand l'utilisateur note un repas prévu : « Mangé comme prévu », « Autre chose » (aliment Ciqual + quantité, ou recette favorite + portions) ou « Sauté ».
+
+- **Migration** `20261221000000_meal_logging.sql` : statut de repas `skipped` (repas sauté, compté zéro dans le jour, ignoré par `replace-meal` et `place-favorite` via `countsInDay` de `_shared/meal-plan/meals.ts`) ; colonne `meals.planned_servings` (portions d'origine d'un repas ajusté, base des ± 30 %).
+- **Calculs en code** (JafatanCore) : valeurs de l'entrée (`MealLogEntry`) et nouvelles portions des repas **prévus du même jour** (`DayAdjustment` : facteur (cible − consommé) / kcal prévues, borné à ± 30 % des portions d'origine, relevé pour ne jamais passer sous le plancher, portions au quart dans 0,25-4). Jamais d'ajustement du lendemain.
+- **`log_meal(p_meal_id, p_outcome, p_log, p_adjustments)`**, `SECURITY INVOKER`, une transaction : verrou sur le repas (RLS : `P0002` s'il est invisible, `55000` s'il n'est pas prévu), entrée `meal_logs` (sauf repas sauté), repas → `eaten` ou `skipped`, puis portions ajustées. Un ajustement d'un autre jour ou plan, ou hors de [0,25 ; 4] et de [70 % ; 130 %] des portions d'origine → `22023`, rien n'est enregistré. Exécutable par `authenticated` uniquement.
+- **Recherche d'aliments** : lecture directe de `foods` (`name ilike`, 20 résultats), seul le texte cherché est envoyé.

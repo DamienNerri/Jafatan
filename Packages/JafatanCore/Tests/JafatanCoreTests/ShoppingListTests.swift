@@ -363,7 +363,7 @@ final class MealPlanTests: XCTestCase {
 
     func testRawValuesMatchDatabaseChecks() {
         XCTAssertEqual(MealType.allCases.map { $0.rawValue }, ["breakfast", "lunch", "dinner", "snack"])
-        XCTAssertEqual(MealStatus.allCases.map { $0.rawValue }, ["planned", "eaten", "replaced"])
+        XCTAssertEqual(MealStatus.allCases.map { $0.rawValue }, ["planned", "eaten", "replaced", "skipped"])
         for type in MealType.allCases { XCTAssertFalse(type.label.isEmpty) }
     }
 }

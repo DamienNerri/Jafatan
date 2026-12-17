@@ -56,6 +56,21 @@ struct MealPlanStatusBanner: View {
             if let error = viewModel.errorMessage {
                 ErrorLabel(message: error)
             }
+            if let message = viewModel.logMessage {
+                HStack(alignment: .top) {
+                    Label(message, systemImage: "checkmark.seal.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color.jafSuccess)
+                    Spacer()
+                    Button {
+                        viewModel.dismissLogMessage()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .foregroundStyle(Color.jafTextSecondary)
+                    }
+                    .accessibilityLabel("Fermer")
+                }
+            }
         }
     }
 }

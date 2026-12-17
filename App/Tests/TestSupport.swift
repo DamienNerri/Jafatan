@@ -386,3 +386,31 @@ final class FakeFavoritesService: FavoritesService {
         if let placeError { throw placeError }
     }
 }
+
+/// Faux journal alimentaire : réponses programmables, appels comptés (JAF-23).
+final class FakeMealLogService: MealLogService {
+    var foods: [Food] = []
+    var searchError: MealPlanServiceError?
+    var logError: MealPlanServiceError?
+    /// Si défini, `log` attend ce signal avant de répondre (pour tester le double tap).
+    var logGate: (() async -> Void)?
+
+    private(set) var searches: [String] = []
+    private(set) var logCalls: [(mealId: Int, outcome: MealOutcome, entry: MealLogEntry?, adjustments: [ServingsAdjustment])] = []
+
+    init(foods: [Food] = []) {
+        self.foods = foods
+    }
+
+    func searchFoods(_ query: String) async throws -> [Food] {
+        searches.append(query)
+        if let searchError { throw searchError }
+        return foods
+    }
+
+    func log(mealId: Int, outcome: MealOutcome, entry: MealLogEntry?, adjustments: [ServingsAdjustment]) async throws {
+        logCalls.append((mealId, outcome, entry, adjustments))
+        if let logGate { await logGate() }
+        if let logError { throw logError }
+    }
+}
