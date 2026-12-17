@@ -146,4 +146,9 @@ final class RecipeDetailViewModel: ObservableObject {
     var steps: [StepLine] {
         recipe.steps.enumerated().map { StepLine(id: $0.offset + 1, text: $0.element.text) }
     }
+
+    /// Mode cuisine de cette recette : mêmes étapes et mêmes quantités mises à l'échelle (calculées en code).
+    func cookingModeViewModel(screen: ScreenAwakeControlling) -> CookingModeViewModel {
+        CookingModeViewModel(title: title, steps: steps, ingredients: ingredients, screen: screen)
+    }
 }

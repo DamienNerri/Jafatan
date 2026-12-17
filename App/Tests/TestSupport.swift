@@ -414,3 +414,22 @@ final class FakeMealLogService: MealLogService {
         if let logError { throw logError }
     }
 }
+
+/// Fausse veille de l'écran : valeur programmable, écritures comptées.
+@MainActor
+final class FakeScreenAwake: ScreenAwakeControlling {
+    private(set) var writes: [Bool] = []
+    private var value: Bool
+
+    init(isIdleTimerDisabled: Bool = false) {
+        value = isIdleTimerDisabled
+    }
+
+    var isIdleTimerDisabled: Bool {
+        get { value }
+        set {
+            value = newValue
+            writes.append(newValue)
+        }
+    }
+}
