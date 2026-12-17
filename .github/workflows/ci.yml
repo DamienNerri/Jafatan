@@ -46,10 +46,10 @@ jobs:
       - name: Lint
         run: deno lint
 
-      # Aucune permission accordée : ni réseau, ni variable d'environnement.
-      # Les fournisseurs IA sont simulés, aucune clé n'est nécessaire.
+      # Ni réseau, ni variable d'environnement : les fournisseurs IA sont simulés, aucune clé n'est
+      # nécessaire. Seule permission : lire les migrations (classement du catalogue réel d'aliments).
       - name: Tests
-        run: deno test --no-prompt
+        run: deno test --no-prompt --allow-read=../migrations
 
   supabase:
     name: Supabase (migrations + tests RLS)

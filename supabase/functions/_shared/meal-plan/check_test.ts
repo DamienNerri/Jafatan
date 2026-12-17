@@ -1,6 +1,6 @@
 import { assertEquals } from "../ai/assert.ts";
 import { ExclusionRules } from "../foods/classify.ts";
-import { adjustPortions } from "./adjust.ts";
+import { adjustPortions, scaleServings } from "./adjust.ts";
 import {
   CatalogFood,
   checkPlan,
@@ -166,4 +166,23 @@ Deno.test("aliment hors catalogue mais présent dans foods : motif d'exclusion d
   });
   assertEquals(r.problems[0].kind, "forbidden_food");
   assertEquals(r.problems[0].message.includes("allergène exclu (milk)"), true);
+});
+
+Deno.test("ajustement : après l'arrondi, chaque repas reste dans 0,75–1,25 × sa portion", () => {
+  // 0,5 × 1,25 = 0,625 → arrondi au quart 0,75 (× 1,5) : ramené à 0,5.
+  assertEquals(scaleServings(0.5, 1.25), 0.5);
+  // 0,5 × 0,75 = 0,375 → arrondi 0,5 : dans l'intervalle [0,375 ; 0,625].
+  assertEquals(scaleServings(0.5, 0.75), 0.5);
+  // 2 × 1,25 = 2,5 ; 2 × 0,75 = 1,5 : quarts exacts.
+  assertEquals(scaleServings(2, 1.25), 2.5);
+  assertEquals(scaleServings(2, 0.75), 1.5);
+  // Aucun quart dans [0,1875 ; 0,3125] sauf 0,25 : gardé.
+  assertEquals(scaleServings(0.25, 0.75), 0.25);
+  for (const s of [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]) {
+    for (const f of [0.75, 0.8, 0.9, 1, 1.1, 1.2, 1.25]) {
+      const r = scaleServings(s, f);
+      assertEquals(r >= s * 0.75 - 1e-9 && r <= s * 1.25 + 1e-9, true, `${s} × ${f} → ${r}`);
+      assertEquals(r >= 0.25, true);
+    }
+  }
 });

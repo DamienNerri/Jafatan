@@ -1,7 +1,9 @@
 // Ajustement des portions EN CODE, uniquement pour un écart calorique.
 //
 // Pour chaque jour : facteur = cible / total calculé, borné à [0,75 ; 1,25] ; les portions de
-// chaque repas du jour sont multipliées puis arrondies au quart (0,25 au minimum).
+// chaque repas du jour sont multipliées puis arrondies au quart (0,25 au minimum). Après
+// l'arrondi, chaque repas reste dans [0,75 ; 1,25] × sa portion d'origine : si aucun quart ne
+// tombe dans cet intervalle (petite portion), la portion d'origine est gardée.
 // Un allergène, un aliment inconnu ou refusé n'est JAMAIS « ajusté » : l'appelant ne doit
 // appeler cette fonction que si tous les problèmes sont de type « calories », puis recontrôler
 // le plan complet avec `checkPlan`.
@@ -27,14 +29,20 @@ export function adjustPortions(
       const factor = Math.min(ADJUST_FACTOR.max, Math.max(ADJUST_FACTOR.min, targetKcal / kcal));
       return {
         date: day.date,
-        meals: day.meals.map((m) => ({
-          ...m,
-          servings: Math.max(
-            SERVING_STEP,
-            Math.round((m.servings * factor) / SERVING_STEP) * SERVING_STEP,
-          ),
-        })),
+        meals: day.meals.map((m) => ({ ...m, servings: scaleServings(m.servings, factor) })),
       };
     }),
   };
+}
+
+/** Portion multipliée par `factor`, arrondie au quart, sans sortir de [0,75 ; 1,25] × `servings`. */
+export function scaleServings(servings: number, factor: number): number {
+  const eps = 1e-9;
+  const lo = servings * ADJUST_FACTOR.min;
+  const hi = servings * ADJUST_FACTOR.max;
+  let s = Math.max(SERVING_STEP, Math.round((servings * factor) / SERVING_STEP) * SERVING_STEP);
+  if (s > hi + eps) s = Math.floor((hi + eps) / SERVING_STEP) * SERVING_STEP;
+  if (s < lo - eps) s = Math.ceil((lo - eps) / SERVING_STEP) * SERVING_STEP;
+  if (s < SERVING_STEP || s < lo - eps || s > hi + eps) return servings;
+  return s;
 }

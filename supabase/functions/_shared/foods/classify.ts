@@ -68,6 +68,7 @@ export const ALLERGEN_KEYWORDS: Readonly<Record<Allergen, readonly Keyword[]>> =
     "wrap",
     "cracker",
     "gateau",
+    "patisserie",
     "crepe",
     "gaufre",
     "pizza",
@@ -110,6 +111,7 @@ export const ALLERGEN_KEYWORDS: Readonly<Record<Allergen, readonly Keyword[]>> =
   ],
   eggs: [
     "oeuf",
+    "omelette",
     "mayonnaise",
     "meringue",
     "brioche",
@@ -159,6 +161,25 @@ export const ALLERGEN_KEYWORDS: Readonly<Record<Allergen, readonly Keyword[]>> =
     "=lotte",
     "turbot",
     "sprat",
+    "anguille",
+    "hoki",
+    "julienne",
+    "lingue",
+    "grenadier",
+    "sebaste",
+    "saint pierre",
+    "st pierre",
+    "mulet",
+    "congre",
+    "roussette",
+    "requin",
+    "esturgeon",
+    "caviar",
+    "bonite",
+    "alose",
+    "sandre",
+    "silure",
+    "poutassou",
     "surimi",
     "nuoc",
     "worcestershire",
@@ -233,7 +254,7 @@ export const ALLERGEN_KEYWORDS: Readonly<Record<Allergen, readonly Keyword[]>> =
     "pecan",
     "pistache",
     "macadamia",
-    "praline",
+    "pralin",
     "nougat",
     "frangipane",
     "massepain",
@@ -268,7 +289,8 @@ export const ALLERGEN_KEYWORDS: Readonly<Record<Allergen, readonly Keyword[]>> =
     "calmar",
     "calamar",
     "encornet",
-    "=seiche",
+    "seiche",
+    "petoncle",
     "poulpe",
     "pieuvre",
     "moule",
@@ -296,6 +318,7 @@ export const UNCERTAIN_KEYWORDS: readonly Keyword[] = [
   "biscuit",
   "biscotte",
   "gateau",
+  "patisserie",
   "sauce",
   "plat cuisine",
   "plat prepare",
@@ -345,6 +368,8 @@ export const UNCERTAIN_KEYWORDS: readonly Keyword[] = [
   "frite",
   "curry",
   "huile vegetale",
+  // Matière grasse non précisée : souvent du beurre (lait), parfois une huile quelconque.
+  "matiere grasse",
   "jambon",
   "saucisse",
   "saucisson",
@@ -381,6 +406,7 @@ export const MAY_CONTAIN_ANIMAL_KEYWORDS: readonly Keyword[] = [
   "=pate",
   "biscuit",
   "gateau",
+  "patisserie",
   "viennoiserie",
   "brioche",
   "croissant",
@@ -459,6 +485,28 @@ export const MEAT_KEYWORDS: readonly Keyword[] = [
   "francfort",
   "kebab",
   "volaille",
+];
+
+/**
+ * Indices d'un produit de la mer (préparation ou découpe) quel que soit le rayon : sans espèce de
+ * viande ou de poisson reconnue, l'aliment peut être un poisson non listé (« Filet, pané,
+ * surgelé ») → allergènes inconnus et exclu hors régime omnivore.
+ */
+export const SEAFOOD_HINT_KEYWORDS: readonly Keyword[] = [
+  "filet",
+  "darne",
+  "=pave",
+  "=paves",
+  "fume",
+  "pane",
+  "terrine",
+  "brandade",
+  "beignet",
+  "croquette",
+  "rillette",
+  "oeufs de",
+  "=chair",
+  "conserve",
 ];
 
 /** Rayons dont TOUT aliment est considéré comme de composition inconnue. */
@@ -567,6 +615,11 @@ export function classifyFood(food: ClassifiableFood): FoodClassification {
   // Rayon viandes et poissons sans espèce reconnue : peut être un poisson ou un crustacé non
   // listé → allergènes inconnus, et considéré comme de la viande pour les régimes.
   if (aisle === "meatFish" && !meat && !seafood) {
+    allergensUnknown = true;
+    mayContainAnimal = true;
+  }
+  // Ailleurs (épicerie, surgelés…) : un indice de produit de la mer sans espèce reconnue suffit.
+  if (!meat && !seafood && matchesAny(tokens, SEAFOOD_HINT_KEYWORDS)) {
     allergensUnknown = true;
     mayContainAnimal = true;
   }

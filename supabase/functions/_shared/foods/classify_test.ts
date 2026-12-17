@@ -347,3 +347,61 @@ Deno.test("motifs d'exclusion : aucun texte saisi n'est recopié", () => {
   const reasons = exclusionReasons({ name: "mon-secret-tomate", aisle: "fruitsVegetables" }, rules);
   assertEquals(reasons, ["aliment refusé"]);
 });
+
+// Relecture JAF-19 : faux négatif sur le catalogue réel (Ciqual 22502).
+Deno.test("« Oeuf, brouillé, avec matière grasse » : composition inconnue, exclu si lait coché", () => {
+  const food = { name: "Oeuf, brouillé, avec matière grasse", aisle: "dairyEggs" };
+  const c = classifyFood(food);
+  assertEquals(c.allergens.has("eggs"), true);
+  assertEquals(c.allergensUnknown, true);
+  const rules: ExclusionRules = { diet: "omnivore", allergens: new Set(["milk"]), refused: [] };
+  assertEquals(exclusionReasons(food, rules).length > 0, true);
+  assertEquals(dietAllows("vegan", c), false);
+});
+
+Deno.test("matière grasse non précisée : composition inconnue (y compris au pluriel)", () => {
+  for (
+    const name of [
+      "Légumes cuisinés avec matière grasse",
+      "Riz cuit, avec matières grasses",
+    ]
+  ) {
+    assertEquals(classifyFood({ name, aisle: "grocery" }).allergensUnknown, true, name);
+  }
+});
+
+Deno.test("mots-clés ajoutés : omelette, pralin, pétoncle, seiches, pâtisserie", () => {
+  const cases: [string, string, Allergen][] = [
+    ["Omelette nature", "dairyEggs", "eggs"],
+    ["Pralin", "grocery", "nuts"],
+    ["Pétoncle, noix, crue", "meatFish", "molluscs"],
+    ["Seiches, crues", "meatFish", "molluscs"],
+    ["Pâtisserie orientale", "grocery", "gluten"],
+  ];
+  for (const [name, aisle, allergen] of cases) {
+    assertEquals(classifyFood({ name, aisle }).allergens.has(allergen), true, name);
+  }
+  const c = classifyFood({ name: "Pâtisserie orientale", aisle: "grocery" });
+  assertEquals(c.allergensUnknown, true);
+  assertEquals(c.mayContainAnimal, true);
+});
+
+Deno.test("poisson non listé hors rayon viandes/poissons : jamais jugé sans allergène ni végétarien", () => {
+  const cases: Case[] = [
+    ["Filet, pané, surgelé", "frozen"],
+    ["Darne, surgelée, crue", "frozen"],
+    ["Terrine de la mer", "grocery"],
+    ["Pavé, fumé", "grocery"],
+  ];
+  for (const [name, aisle] of cases) {
+    const c = classifyFood({ name, aisle });
+    assertEquals(c.allergensUnknown, true, name);
+    assertEquals(dietAllows("vegetarian", c), false, name);
+    assertEquals(dietAllows("pescatarian", c), false, name);
+  }
+  for (const name of ["Anguille, fumée", "Hoki, filet, surgelé", "Julienne, en conserve"]) {
+    const c = classifyFood({ name, aisle: "grocery" });
+    assertEquals(c.allergens.has("fish"), true, name);
+    assertEquals(dietAllows("vegetarian", c), false, name);
+  }
+});
