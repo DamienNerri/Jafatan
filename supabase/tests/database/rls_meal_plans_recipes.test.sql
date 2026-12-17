@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(75);
+select plan(77);
 
 -- ---------------------------------------------------------------------------
 -- Structure
@@ -244,7 +244,28 @@ select throws_ok('select * from public.favorite_recipes', '42501', null, 'anon n
 -- Suppression du compte : cascade sur les données
 -- ---------------------------------------------------------------------------
 reset role;
+-- Précondition : A a planifié et noté une de ses propres recettes (plan 8001, repas 7001,
+-- journal → recette 9001). C'est le cas qui sollicite les FK différées vers recipes.
+select ok(
+  exists(
+    select 1
+    from public.meal_logs l
+    join public.meals m on m.id = l.meal_id
+    join public.meal_plans p on p.id = m.plan_id
+    join public.recipes r on r.id = l.recipe_id
+    where l.user_id = '11111111-1111-1111-1111-111111111111'
+      and p.user_id = '11111111-1111-1111-1111-111111111111'
+      and r.author_id = '11111111-1111-1111-1111-111111111111'
+      and m.recipe_id = r.id),
+  'A a planifié et noté une de ses propres recettes');
 delete from auth.users where id = '11111111-1111-1111-1111-111111111111';
+-- meals.recipe_id et meal_logs.recipe_id sont « deferrable initially deferred » : leur contrôle
+-- n'a lieu qu'au commit, jamais atteint ici puisque le test finit par rollback. On le force tout
+-- de suite pour que la CI détecte une migration qui casserait la suppression du compte.
+-- lives_ok rapporte une éventuelle violation comme un test en échec sans avorter le fichier.
+select lives_ok(
+  $$ set constraints all immediate $$,
+  'les contraintes différées sont respectées après la suppression du compte');
 select is(
   (select count(*)::int from public.recipes where author_id = '11111111-1111-1111-1111-111111111111')
   + (select count(*)::int from public.recipe_ingredients where recipe_id = 9001)
