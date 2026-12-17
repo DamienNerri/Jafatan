@@ -22,7 +22,8 @@ struct JafatanApp: App {
                 favorites: services?.favorites,
                 mealLogs: services?.mealLogs,
                 shoppingLists: services?.shoppingLists,
-                weighIns: services?.weighIns
+                weighIns: services?.weighIns,
+                groups: services?.groups
             )
         }
     }

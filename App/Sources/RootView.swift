@@ -49,6 +49,8 @@ final class RootViewModel: ObservableObject {
     let weighIns: WeighInService?
     /// Pesées enregistrées sur l'iPhone (hors ligne), vidées à la suppression du compte.
     let weighInStore: WeighInStore?
+    /// Groupes d'amis sur le serveur (`nil` sans configuration Supabase).
+    let groups: GroupService?
 
     init(
         store: ProfileStore,
@@ -62,7 +64,8 @@ final class RootViewModel: ObservableObject {
         shoppingLists: ShoppingListService? = nil,
         shoppingListStore: ShoppingListStore? = nil,
         weighIns: WeighInService? = nil,
-        weighInStore: WeighInStore? = nil
+        weighInStore: WeighInStore? = nil,
+        groups: GroupService? = nil
     ) {
         self.repository = ProfileRepository(local: store, remote: remote)
         self.auth = auth
@@ -75,6 +78,7 @@ final class RootViewModel: ObservableObject {
         self.shoppingListStore = shoppingListStore
         self.weighIns = weighIns
         self.weighInStore = weighInStore
+        self.groups = groups
     }
 
     /// Compte connecté, ou `nil`.
@@ -226,7 +230,8 @@ struct RootView: View {
         shoppingLists: ShoppingListService? = nil,
         shoppingListStore: ShoppingListStore = ProfileStorage.defaultShoppingListStore(),
         weighIns: WeighInService? = nil,
-        weighInStore: WeighInStore = ProfileStorage.defaultWeighInStore()
+        weighInStore: WeighInStore = ProfileStorage.defaultWeighInStore(),
+        groups: GroupService? = nil
     ) {
         _viewModel = StateObject(wrappedValue: RootViewModel(
             store: store,
@@ -240,7 +245,8 @@ struct RootView: View {
             shoppingLists: shoppingLists,
             shoppingListStore: shoppingListStore,
             weighIns: weighIns,
-            weighInStore: weighInStore
+            weighInStore: weighInStore,
+            groups: groups
         ))
     }
 
@@ -287,6 +293,7 @@ struct RootView: View {
                     shoppingListStore: viewModel.shoppingListStore ?? (ProfileStorage.defaultShoppingListStore() as ShoppingListStore),
                     weighIns: viewModel.weighIns,
                     weighInStore: viewModel.weighInStore ?? (ProfileStorage.defaultWeighInStore() as WeighInStore),
+                    groups: viewModel.groups,
                     onNeedFoodPreferences: { viewModel.requestFoodPreferences(message: $0) },
                     onEditFood: { viewModel.isEditingFood = true },
                     onEditSport: { viewModel.isEditingSport = true },
@@ -377,6 +384,7 @@ private struct HomeScreen: View {
     @StateObject private var favorites: FavoritesViewModel
     @StateObject private var shopping: ShoppingListViewModel
     @StateObject private var progress: ProgressViewModel
+    @StateObject private var groups: GroupsViewModel
 
     init(
         profile: UserProfile,
@@ -390,6 +398,7 @@ private struct HomeScreen: View {
         shoppingListStore: ShoppingListStore,
         weighIns: WeighInService?,
         weighInStore: WeighInStore,
+        groups: GroupService?,
         onNeedFoodPreferences: @escaping (String) -> Void,
         onEditFood: @escaping () -> Void,
         onEditSport: @escaping () -> Void,
@@ -428,6 +437,7 @@ private struct HomeScreen: View {
             service: weighIns,
             store: weighInStore
         ))
+        _groups = StateObject(wrappedValue: GroupsViewModel(ownerId: userId, service: groups))
     }
 
     var body: some View {
@@ -437,6 +447,7 @@ private struct HomeScreen: View {
             favorites: favorites,
             shopping: shopping,
             progress: progress,
+            groups: groups,
             onEditFood: onEditFood,
             onEditSport: onEditSport,
             onOpenSettings: onOpenSettings
