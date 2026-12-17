@@ -41,7 +41,10 @@ create table public.workouts (
   status              text        not null default 'planned' check (status in ('planned', 'done', 'skipped')),
   created_at          timestamptz not null default now(),
   constraint workouts_fixed_activity_coherent
-    check (is_fixed_activity = (fixed_activity_name is not null))
+    check (is_fixed_activity = (fixed_activity_name is not null)),
+  -- Le type « fixed_activity » et le drapeau is_fixed_activity disent toujours la même chose.
+  constraint workouts_kind_fixed_activity_coherent
+    check ((kind = 'fixed_activity') = is_fixed_activity)
 );
 
 comment on table public.workouts is 'Séances d''un programme sportif.';

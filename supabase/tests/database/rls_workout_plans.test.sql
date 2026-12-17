@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(72);
+select plan(78);
 
 -- ---------------------------------------------------------------------------
 -- Structure (20 tests)
@@ -74,7 +74,7 @@ insert into public.workout_feedback (workout_id, difficulty, fatigue, enjoyment,
   (102, 3, 2, 5, false, 'Super séance');
 
 -- ---------------------------------------------------------------------------
--- Contraintes (20 tests)
+-- Contraintes (22 tests)
 -- ---------------------------------------------------------------------------
 select throws_ok(
   $$ insert into public.workout_plans (user_id, week_start) values ('11111111-1111-1111-1111-111111111111', '2026-12-22') $$,
@@ -96,6 +96,14 @@ select throws_ok(
   $$ insert into public.workouts (plan_id, scheduled_on, kind, fixed_activity_name, duration_minutes)
      values (101, '2026-12-23', 'cardio', 'Foot', 60) $$,
   '23514', null, 'un nom d''activité fixe sur une séance générée est refusé');
+select throws_ok(
+  $$ insert into public.workouts (plan_id, scheduled_on, kind, is_fixed_activity, duration_minutes)
+     values (101, '2026-12-23', 'fixed_activity', false, 60) $$,
+  '23514', null, 'un type activité fixe sans le drapeau is_fixed_activity est refusé');
+select throws_ok(
+  $$ insert into public.workouts (plan_id, scheduled_on, kind, is_fixed_activity, fixed_activity_name, duration_minutes)
+     values (101, '2026-12-23', 'strength', true, 'Foot', 60) $$,
+  '23514', null, 'une séance de musculation marquée activité fixe est refusée');
 select lives_ok(
   $$ insert into public.workouts (id, plan_id, scheduled_on, kind, is_fixed_activity, fixed_activity_name, duration_minutes)
      overriding system value values (105, 101, '2026-12-24', 'fixed_activity', true, 'Foot au club', 90) $$,
@@ -143,7 +151,7 @@ select throws_ok(
   '23505', null, 'un seul ressenti par séance');
 
 -- ---------------------------------------------------------------------------
--- Utilisateur B connecté : ne voit et ne touche rien de A (22 tests)
+-- Utilisateur B connecté : ne voit et ne touche rien de A (25 tests)
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', true);
@@ -168,6 +176,12 @@ select is_empty($$ delete from public.workout_plans where id = 101 returning id 
   'B ne peut pas supprimer le programme de A');
 select is_empty($$ delete from public.workouts where id = 102 returning id $$,
   'B ne peut pas supprimer la séance de A');
+select is_empty($$ delete from public.workout_exercises where id = 103 returning id $$,
+  'B ne peut pas supprimer l''exercice de A');
+select is_empty($$ delete from public.workout_sets_done where id = 104 returning id $$,
+  'B ne peut pas supprimer la série de A');
+select is_empty($$ delete from public.workout_feedback where workout_id = 102 returning workout_id $$,
+  'B ne peut pas supprimer le ressenti de A');
 
 select throws_ok(
   $$ insert into public.workout_plans (user_id, week_start) values ('11111111-1111-1111-1111-111111111111', '2026-12-28') $$,
@@ -205,7 +219,7 @@ select lives_ok(
   'B peut ajouter un exercice à sa séance');
 
 -- ---------------------------------------------------------------------------
--- Utilisateur A connecté : ses données sont intactes (2 tests)
+-- Utilisateur A connecté : ses données sont intactes (3 tests)
 -- ---------------------------------------------------------------------------
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', true);
 
@@ -213,6 +227,10 @@ select results_eq('select id from public.workouts order by id', $$ values (102::
   'A voit ses deux séances');
 select is((select difficulty::int from public.workout_feedback where workout_id = 102), 3,
   'le ressenti de A n''a pas été modifié par B');
+select is((select count(*)::int from public.workout_sets_done s
+           join public.workout_exercises e on e.id = s.workout_exercise_id
+           where e.id = 103 and s.id = 104), 1,
+  'l''exercice et la série de A existent toujours');
 
 -- ---------------------------------------------------------------------------
 -- Visiteur non connecté (anon) : aucun accès (5 tests)
