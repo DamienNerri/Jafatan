@@ -52,6 +52,13 @@ python3 -m unittest discover -s supabase/scripts/ciqual -p 'test_*.py'
 - Quantités **calculées par JafatanCore** (`ShoppingListCalculator`), jamais en SQL ni par l'IA. L'identifiant (uuid) est créé sur l'iPhone pour enregistrer hors ligne.
 - RLS : chacun ne voit et ne modifie que ses listes ; `id` et `user_id` non modifiables ; `anon` n'a aucun accès ; suppression du compte → cascade. Tests : `supabase/tests/database/rls_shopping_lists.test.sql`.
 
+## Groupes d'amis et partage (JAF-29)
+
+- Tables `groups`, `group_members` (pseudo choisi, 2 à 30 caractères, jamais un e-mail), `group_invites` (code de 8 caractères sans 0, O, 1 ni I, 5 usages, 7 jours) et `sharing_settings` (deux réglages, `false` par défaut : tendance du poids, nombre de séances de la semaine ; jamais le poids exact).
+- Écritures **uniquement** par fonctions `SECURITY DEFINER` (`search_path` vide, tout filtré par `auth.uid()`) : `create_group`, `create_group_invite`, `join_group`, `leave_group`. Code inconnu, expiré ou épuisé : même erreur `22023` « Code invalide ou expiré ». Rejoindre deux fois ne consomme pas d'usage. Un groupe sans membre est supprimé.
+- Lecture : la RLS ne montre que les groupes dont on est membre et ses propres lignes de membre ; la liste des membres passe par `group_members_of(id)` (identifiant, pseudo, réglages de partage ; aucune colonne de `auth.users`). Les pesées et séances restent privées (leur RLS ne change pas).
+- `sharing_settings` : upsert de sa propre ligne sans `user_id` (`on_conflict=user_id`), mise à jour limitée aux deux réglages.
+
 ## En local (Docker requis)
 
 ```sh

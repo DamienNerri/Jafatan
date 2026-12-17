@@ -539,3 +539,89 @@ final class FakeWeighInService: WeighInService {
         rows.append(row)
     }
 }
+
+/// Faux serveur des groupes d'amis (JAF-29) : groupes, membres, codes et réglages de partage en
+/// mémoire, panne réseau simulée, erreurs programmables.
+final class FakeGroupService: GroupService {
+    var groups: [GroupSummary]
+    var membersByGroup: [Int64: [GroupMember]]
+    var sharing: SharingSettings
+    /// Codes valides → groupe.
+    var codes: [String: Int64] = [:]
+    /// Simule l'absence de réseau : chaque appel lève `GroupServiceError.network`.
+    var isOffline = false
+    /// Erreur renvoyée par l'enregistrement des réglages (en plus du mode hors ligne).
+    var saveSharingError: GroupServiceError?
+    /// Code renvoyé par `createInvite`.
+    var nextInviteCode = "ABCD2345"
+
+    private(set) var createdGroups: [(name: String, displayName: String)] = []
+    private(set) var joinedCodes: [(code: String, displayName: String)] = []
+    private(set) var savedSharing: [SharingSettings] = []
+    private(set) var leftGroups: [Int64] = []
+    private var nextId: Int64 = 100
+
+    init(groups: [GroupSummary] = [], membersByGroup: [Int64: [GroupMember]] = [:], sharing: SharingSettings = .none) {
+        self.groups = groups
+        self.membersByGroup = membersByGroup
+        self.sharing = sharing
+    }
+
+    private func checkNetwork() throws {
+        if isOffline { throw GroupServiceError.network }
+    }
+
+    func myGroups() async throws -> [GroupSummary] {
+        try checkNetwork()
+        return groups
+    }
+
+    func createGroup(name: String, displayName: String) async throws -> Int64 {
+        try checkNetwork()
+        createdGroups.append((name, displayName))
+        nextId += 1
+        groups.append(GroupSummary(id: nextId, name: name))
+        return nextId
+    }
+
+    func joinGroup(code: String, displayName: String) async throws -> Int64 {
+        try checkNetwork()
+        guard let id = codes[code] else { throw GroupServiceError.invalidCode }
+        joinedCodes.append((code, displayName))
+        if !groups.contains(where: { $0.id == id }) {
+            groups.append(GroupSummary(id: id, name: "Groupe \(id)"))
+        }
+        return id
+    }
+
+    func createInvite(groupId: Int64) async throws -> String {
+        try checkNetwork()
+        guard groups.contains(where: { $0.id == groupId }) else { throw GroupServiceError.notFound }
+        codes[nextInviteCode] = groupId
+        return nextInviteCode
+    }
+
+    func members(groupId: Int64) async throws -> [GroupMember] {
+        try checkNetwork()
+        guard groups.contains(where: { $0.id == groupId }) else { return [] }
+        return membersByGroup[groupId] ?? []
+    }
+
+    func leaveGroup(groupId: Int64) async throws {
+        try checkNetwork()
+        leftGroups.append(groupId)
+        groups.removeAll { $0.id == groupId }
+    }
+
+    func sharingSettings() async throws -> SharingSettings {
+        try checkNetwork()
+        return sharing
+    }
+
+    func saveSharingSettings(_ settings: SharingSettings) async throws {
+        try checkNetwork()
+        if let saveSharingError { throw saveSharingError }
+        savedSharing.append(settings)
+        sharing = settings
+    }
+}

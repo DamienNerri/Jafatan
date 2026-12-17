@@ -66,6 +66,7 @@ struct HomeView: View {
     var favorites: FavoritesViewModel?
     var shopping: ShoppingListViewModel?
     var progress: ProgressViewModel?
+    var groups: GroupsViewModel?
     let onEditFood: () -> Void
     let onEditSport: () -> Void
     let onOpenSettings: () -> Void
@@ -94,6 +95,30 @@ struct HomeView: View {
                                     .font(.headline)
                                     .foregroundStyle(Color.jafTextPrimary)
                                 Text("Note ta pesée et suis ta courbe de poids.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color.jafTextSecondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .foregroundStyle(Color.jafTextSecondary)
+                        }
+                        .jafCardStyle()
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let groups {
+                    NavigationLink {
+                        GroupsView(viewModel: groups)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.3.fill")
+                                .font(.title2)
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Groupe d'amis")
+                                    .font(.headline)
+                                    .foregroundStyle(Color.jafTextPrimary)
+                                Text("Motive-toi avec tes amis, tu choisis ce que tu partages.")
                                     .font(.subheadline)
                                     .foregroundStyle(Color.jafTextSecondary)
                             }
