@@ -95,7 +95,10 @@ struct RecipeDetailView: View {
         .background(Color.jafBackground.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $isCooking) {
-            CookingModeView(viewModel: viewModel.cookingModeViewModel(screen: UIApplicationScreenAwake()))
+            CookingModeView(viewModel: viewModel.cookingModeViewModel(
+                screen: UIApplicationScreenAwake(),
+                notifications: UserNotificationTimerScheduler()
+            ))
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

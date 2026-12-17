@@ -433,3 +433,59 @@ final class FakeScreenAwake: ScreenAwakeControlling {
         }
     }
 }
+
+/// Fausses notifications locales : autorisation programmable, planifications et annulations enregistrées.
+@MainActor
+final class FakeTimerNotifications: TimerNotificationScheduling {
+    struct Scheduled: Equatable {
+        let id: String
+        let title: String
+        let body: String
+        let after: TimeInterval
+    }
+
+    struct ScheduleError: Error {}
+
+    var status: TimerAuthorization
+    /// Réponse à la demande système.
+    var grants: Bool
+    var failOnSchedule = false
+    private(set) var requestCount = 0
+    private(set) var scheduled: [Scheduled] = []
+    private(set) var cancelled: [String] = []
+
+    init(status: TimerAuthorization = .authorized, grants: Bool = true) {
+        self.status = status
+        self.grants = grants
+    }
+
+    func authorizationStatus() async -> TimerAuthorization { status }
+
+    func requestAuthorization() async -> Bool {
+        requestCount += 1
+        status = grants ? .authorized : .denied
+        return grants
+    }
+
+    func schedule(id: String, title: String, body: String, after: TimeInterval) async throws {
+        if failOnSchedule { throw ScheduleError() }
+        scheduled.append(Scheduled(id: id, title: title, body: body, after: after))
+    }
+
+    func cancel(ids: [String]) {
+        cancelled.append(contentsOf: ids)
+    }
+}
+
+/// Horloge programmable pour les tests de minuteurs.
+final class FakeClock {
+    var now: Date
+
+    init(_ now: Date = Date(timeIntervalSince1970: 1_800_000_000)) {
+        self.now = now
+    }
+
+    func advance(_ seconds: TimeInterval) {
+        now = now.addingTimeInterval(seconds)
+    }
+}
