@@ -231,6 +231,19 @@ Deno.test("perte trop rapide 2 bilans de suite : conseil médical ajouté en cod
   assertStringIncludes(body.message, "médecin");
 });
 
+Deno.test("perte trop rapide, calories déjà au maximum : inchangées, conseil médical dès le 1er bilan", async () => {
+  const s = setup([aiReply()], { profile: profileRow({ calorie_adjustment_kcal: 300 }) });
+  const res = await handleWeeklyReview(request(), s.deps);
+  assertEquals(res.status, 200);
+  const body = await res.json();
+  assertEquals(body.decision, "tooFast");
+  assertEquals(body.delta_kcal, 0);
+  assertEquals(body.adjustment_kcal, 300);
+  assertEquals(body.message, `${AI_MESSAGE} ${DOCTOR_ADVICE}`);
+  assertEquals(body.message.endsWith(DOCTOR_ADVICE), true);
+  assertStringIncludes(s.provider.prompts[0] ?? "", "ne peuvent plus remonter");
+});
+
 Deno.test("pas de conseil médical après un seul bilan trop rapide", async () => {
   const s = setup([aiReply()]);
   const body = await (await handleWeeklyReview(request(), s.deps)).json();

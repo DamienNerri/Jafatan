@@ -202,6 +202,25 @@ Deno.test("perte trop rapide 2 bilans de suite : conseil médical", () => {
   assertEquals(r.adviseDoctor, true);
 });
 
+Deno.test("perte trop rapide, calories déjà au maximum : rien ne bouge, conseil médical dès le 1er bilan", () => {
+  const r = review({ adjustmentKcal: 300, weighIns: series(81, 79.9) });
+  assertEquals(r.decision, "tooFast");
+  assertEquals(r.deltaKcal, 0);
+  assertEquals(r.adjustmentAfterKcal, 300);
+  assertEquals(r.caloriesAfterKcal, r.caloriesBeforeKcal);
+  assertEquals(r.limitReached, true);
+  assertEquals(r.adviseDoctor, true);
+});
+
+Deno.test("prise trop rapide, calories déjà au minimum : rien ne bouge, pas de conseil médical", () => {
+  const r = review({ goal: "gainMass", adjustmentKcal: -300, weighIns: series(80, 80.5) });
+  assertEquals(r.decision, "tooFast");
+  assertEquals(r.deltaKcal, 0);
+  assertEquals(r.adjustmentAfterKcal, -300);
+  assertEquals(r.limitReached, true);
+  assertEquals(r.adviseDoctor, false);
+});
+
 Deno.test("prise trop rapide : −100 kcal", () => {
   const r = review({ goal: "gainMass", weighIns: series(80, 80.5) });
   assertEquals(r.decision, "tooFast");

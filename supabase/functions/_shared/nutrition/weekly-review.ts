@@ -141,7 +141,11 @@ function isStagnant(changeKg: number | null): boolean {
   return changeKg !== null && Math.abs(changeKg) < STAGNATION_THRESHOLD_KG;
 }
 
-/** Les 2 bilans précédents stagnaient (même objectif, sans ajustement de stagnation entre-temps). */
+/**
+ * Les 2 bilans précédents stagnaient (même objectif, sans ajustement de stagnation entre-temps).
+ * Consécutifs en bilans, pas forcément en semaines : les bilans « données insuffisantes » ne sont
+ * pas enregistrés, donc deux bilans enregistrés peuvent être espacés de plus de 7 jours.
+ */
 export function previousStagnation(previous: readonly PastWeeklyReview[], goal: Goal): boolean {
   const recent = previous.slice(0, STAGNATION_REVIEWS - 1);
   if (recent.length !== STAGNATION_REVIEWS - 1) return false;
@@ -218,9 +222,12 @@ export function evaluateWeeklyReview(input: WeeklyReviewInput): WeeklyReviewOutc
     caloriesAfter = caloriesBefore;
   }
 
+  // Conseil médical (ajouté en code au message) : perte trop rapide alors que les calories ne
+  // peuvent plus remonter, ou perte trop rapide deux bilans de suite.
   const previous = previousReviews[0];
+  const previousTooFast = previous?.goal === "loseWeight" && previous?.decision === "tooFast";
   const adviseDoctor = goal === "loseWeight" && decision === "tooFast" &&
-    previous?.goal === "loseWeight" && previous?.decision === "tooFast";
+    (limitReached || previousTooFast);
 
   return {
     decision,

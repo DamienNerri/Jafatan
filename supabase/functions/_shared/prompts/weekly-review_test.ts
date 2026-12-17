@@ -7,6 +7,7 @@ import {
   DOCTOR_ADVICE,
   fallbackMessage,
   finalMessage,
+  situation,
   WEEKLY_REVIEW_PROMPT_VERSION,
 } from "./weekly-review.v1.ts";
 
@@ -19,12 +20,16 @@ const BODY = makeBodyProfile({
   activity: "moderate",
 });
 
-function outcome(previous: number, current: number): WeeklyReviewOutcome {
+function outcome(
+  previous: number,
+  current: number,
+  o: { goal?: "loseWeight" | "gainMass"; adjustmentKcal?: number } = {},
+): WeeklyReviewOutcome {
   return evaluateWeeklyReview({
     body: BODY,
-    goal: "loseWeight",
+    goal: o.goal ?? "loseWeight",
     pace: "moderate",
-    adjustmentKcal: 0,
+    adjustmentKcal: o.adjustmentKcal ?? 0,
     weighIns: [13, 10, 8, 6, 3, 0].map((d) => ({
       day: addDays(TODAY, -d),
       weightKg: d >= 7 ? previous : current,
@@ -81,4 +86,31 @@ Deno.test("conseil médical ajouté en code seulement si demandé", () => {
   const o = outcome(81, 79.9);
   assertEquals(finalMessage("Bravo !", o), "Bravo !");
   assertEquals(finalMessage("Bravo !", { ...o, adviseDoctor: true }), `Bravo ! ${DOCTOR_ADVICE}`);
+});
+
+Deno.test("trop rapide mais borne atteinte : le message ne dit pas que les calories ont changé", () => {
+  const loss = outcome(81, 79.9, { adjustmentKcal: 300 });
+  const gain = outcome(80, 80.5, { goal: "gainMass", adjustmentKcal: -300 });
+  assertEquals([loss.decision, loss.limitReached, loss.deltaKcal], ["tooFast", true, 0]);
+  assertEquals([gain.decision, gain.limitReached, gain.deltaKcal], ["tooFast", true, 0]);
+  for (const [goal, o] of [["loseWeight", loss], ["gainMass", gain]] as const) {
+    for (const text of [situation(goal, o), fallbackMessage(goal, o)]) {
+      assertEquals(/(sont remontées|on remonte|sont baissées|on baisse)/.test(text), false, text);
+      assertEquals(/[0-9]/.test(text), false, text);
+    }
+    assertStringIncludes(buildWeeklyReviewPrompt({ goal, outcome: o }), "aucun changement");
+  }
+  assertStringIncludes(situation("loseWeight", loss), "ne peuvent plus remonter");
+  assertStringIncludes(situation("gainMass", gain), "ne bougent pas");
+  assertEquals(/\b(tu|ton|tes)\b/i.test(fallbackMessage("loseWeight", loss)), true);
+  assertEquals(/\b(tu|ton|tes)\b/i.test(fallbackMessage("gainMass", gain)), true);
+});
+
+Deno.test("trop rapide sans borne : textes inchangés", () => {
+  const loss = outcome(81, 79.9);
+  const gain = outcome(80, 80.5, { goal: "gainMass" });
+  assertStringIncludes(situation("loseWeight", loss), "calories sont remontées");
+  assertStringIncludes(fallbackMessage("loseWeight", loss), "on remonte un peu tes calories");
+  assertStringIncludes(situation("gainMass", gain), "calories sont baissées");
+  assertStringIncludes(fallbackMessage("gainMass", gain), "on baisse un peu tes calories");
 });

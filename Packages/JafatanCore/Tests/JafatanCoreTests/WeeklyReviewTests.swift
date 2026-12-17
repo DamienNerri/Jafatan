@@ -180,6 +180,25 @@ final class WeeklyReviewTests: XCTestCase {
         XCTAssertTrue(result.adviseDoctor)
     }
 
+    func testLossTooFastAtMaximumAdvisesDoctorOnFirstReview() throws {
+        let result = try review(adjustment: 300, weighIns: try series(81, 79.9))
+        XCTAssertEqual(result.decision, .tooFast)
+        XCTAssertEqual(result.deltaKcal, 0)
+        XCTAssertEqual(result.adjustmentAfterKcal, 300)
+        XCTAssertEqual(result.caloriesAfterKcal, result.caloriesBeforeKcal)
+        XCTAssertTrue(result.limitReached)
+        XCTAssertTrue(result.adviseDoctor)
+    }
+
+    func testGainTooFastAtMinimumDoesNotAdviseDoctor() throws {
+        let result = try review(goal: .gainMass, adjustment: -300, weighIns: try series(80, 80.5))
+        XCTAssertEqual(result.decision, .tooFast)
+        XCTAssertEqual(result.deltaKcal, 0)
+        XCTAssertEqual(result.adjustmentAfterKcal, -300)
+        XCTAssertTrue(result.limitReached)
+        XCTAssertFalse(result.adviseDoctor)
+    }
+
     func testGainTooFastLowersTargets() throws {
         let result = try review(goal: .gainMass, weighIns: try series(80, 80.5))
         XCTAssertEqual(result.decision, .tooFast)

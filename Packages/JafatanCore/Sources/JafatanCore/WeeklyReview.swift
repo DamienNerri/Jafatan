@@ -191,9 +191,12 @@ public enum WeeklyReview {
             caloriesAfter = caloriesBefore
         }
 
+        // Conseil médical (ajouté en code au message) : perte trop rapide alors que les calories ne
+        // peuvent plus remonter, ou perte trop rapide deux bilans de suite.
         let previous = previousReviews.first
+        let previousTooFast = previous?.goal == .loseWeight && previous?.decision == .tooFast
         let adviseDoctor = goal == .loseWeight && decision == .tooFast
-            && previous?.goal == .loseWeight && previous?.decision == .tooFast
+            && (limitReached || previousTooFast)
 
         return WeeklyReviewOutcome(
             decision: decision,
@@ -215,7 +218,9 @@ public enum WeeklyReview {
     }
 
     /// Les 2 bilans précédents stagnaient (même objectif) sans ajustement de stagnation entre-temps :
-    /// avec celui-ci, cela fait 3 bilans consécutifs.
+    /// avec celui-ci, cela fait 3 bilans consécutifs. Consécutifs en bilans, pas forcément en
+    /// semaines : les bilans « données insuffisantes » ne sont pas enregistrés, donc deux bilans
+    /// enregistrés peuvent être espacés de plus de 7 jours.
     static func previousStagnation(_ previousReviews: [PastWeeklyReview], goal: Goal) -> Bool {
         let needed = stagnationReviews - 1
         let recent = previousReviews.prefix(needed)

@@ -26,9 +26,12 @@ export const WEEKLY_REVIEW_SCHEMA: JSONSchema = {
 /** Longueur acceptée du message de l'IA, en caractères. */
 export const MESSAGE_LENGTH = { min: 20, max: 600 } as const;
 
-/** Phrase ajoutée en code après 2 bilans de suite avec une perte trop rapide. */
+/**
+ * Phrase ajoutée en code quand la perte est trop rapide deux bilans de suite, ou trop rapide alors
+ * que les calories ne peuvent plus remonter (`adviseDoctor`).
+ */
 export const DOCTOR_ADVICE =
-  "Tu perds du poids plus vite que prévu deux semaines de suite : parles-en à un médecin pour avancer en toute sécurité.";
+  "Tu perds du poids plus vite que prévu : parles-en à un médecin pour avancer en toute sécurité.";
 
 /** Message fixe quand les pesées manquent (aucun appel à l'IA). */
 export const INSUFFICIENT_DATA_MESSAGE =
@@ -44,6 +47,11 @@ export function situation(goal: Goal, o: WeeklyReviewOutcome): string {
   const loss = goal === "loseWeight";
   switch (o.decision) {
     case "tooFast":
+      if (o.limitReached) {
+        return loss
+          ? "La perte est plus rapide que prévu, mais les calories sont déjà au maximum autorisé : elles ne peuvent plus remonter (le conseil de voir un médecin est ajouté par l'app, ne le répète pas)."
+          : "La prise est plus rapide que prévu, mais les calories sont déjà au minimum autorisé : elles ne bougent pas.";
+      }
       return loss
         ? "La perte est plus rapide que prévu : les calories sont remontées un peu pour protéger la santé et le muscle."
         : "La prise est plus rapide que prévu : les calories sont baissées un peu pour limiter la prise de gras.";
@@ -110,6 +118,11 @@ export function fallbackMessage(goal: Goal, o: WeeklyReviewOutcome): string {
   const loss = goal === "loseWeight";
   switch (o.decision) {
     case "tooFast":
+      if (o.limitReached) {
+        return loss
+          ? "Tu avances plus vite que prévu ! Tes calories sont déjà au maximum prévu par l'app : on ne peut pas les changer. Prends soin de toi et avance en douceur."
+          : "Ta prise est plus rapide que prévu, mais tes calories sont déjà au minimum prévu : on ne les change pas. Garde le rythme, tu construis du solide !";
+      }
       return loss
         ? "Tu avances plus vite que prévu ! Pour protéger ta santé et ton muscle, on remonte un peu tes calories. Continue comme ça, en douceur."
         : "Ta prise est plus rapide que prévu : on baisse un peu tes calories pour construire du muscle de qualité. Garde le rythme !";
