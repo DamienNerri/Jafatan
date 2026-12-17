@@ -53,6 +53,10 @@ final class RootViewModel: ObservableObject {
     let groups: GroupService?
     /// Bilan hebdomadaire sur le serveur (`nil` sans configuration Supabase).
     let weeklyReviews: WeeklyReviewService?
+    /// Programmes sportifs sur le serveur (`nil` sans configuration Supabase).
+    let workoutPlans: WorkoutPlanService?
+    /// Programme sportif et séries en attente sur l'iPhone (hors ligne), vidés à la suppression du compte.
+    let workoutPlanStore: WorkoutPlanStore?
 
     init(
         store: ProfileStore,
@@ -68,7 +72,9 @@ final class RootViewModel: ObservableObject {
         weighIns: WeighInService? = nil,
         weighInStore: WeighInStore? = nil,
         groups: GroupService? = nil,
-        weeklyReviews: WeeklyReviewService? = nil
+        weeklyReviews: WeeklyReviewService? = nil,
+        workoutPlans: WorkoutPlanService? = nil,
+        workoutPlanStore: WorkoutPlanStore? = nil
     ) {
         self.repository = ProfileRepository(local: store, remote: remote)
         self.auth = auth
@@ -83,6 +89,8 @@ final class RootViewModel: ObservableObject {
         self.weighInStore = weighInStore
         self.groups = groups
         self.weeklyReviews = weeklyReviews
+        self.workoutPlans = workoutPlans
+        self.workoutPlanStore = workoutPlanStore
     }
 
     /// Compte connecté, ou `nil`.
@@ -207,6 +215,7 @@ final class RootViewModel: ObservableObject {
         try? favoritesStore?.delete()
         try? shoppingListStore?.delete()
         try? weighInStore?.delete()
+        try? workoutPlanStore?.delete()
         resetSession()
     }
 
@@ -245,7 +254,9 @@ struct RootView: View {
         weighIns: WeighInService? = nil,
         weighInStore: WeighInStore = ProfileStorage.defaultWeighInStore(),
         groups: GroupService? = nil,
-        weeklyReviews: WeeklyReviewService? = nil
+        weeklyReviews: WeeklyReviewService? = nil,
+        workoutPlans: WorkoutPlanService? = nil,
+        workoutPlanStore: WorkoutPlanStore = ProfileStorage.defaultWorkoutPlanStore()
     ) {
         _viewModel = StateObject(wrappedValue: RootViewModel(
             store: store,
@@ -261,7 +272,9 @@ struct RootView: View {
             weighIns: weighIns,
             weighInStore: weighInStore,
             groups: groups,
-            weeklyReviews: weeklyReviews
+            weeklyReviews: weeklyReviews,
+            workoutPlans: workoutPlans,
+            workoutPlanStore: workoutPlanStore
         ))
     }
 
@@ -310,6 +323,8 @@ struct RootView: View {
                     weighInStore: viewModel.weighInStore ?? (ProfileStorage.defaultWeighInStore() as WeighInStore),
                     groups: viewModel.groups,
                     weeklyReviews: viewModel.weeklyReviews,
+                    workoutPlans: viewModel.workoutPlans,
+                    workoutPlanStore: viewModel.workoutPlanStore ?? (ProfileStorage.defaultWorkoutPlanStore() as WorkoutPlanStore),
                     onReviewApplied: { await viewModel.refreshProfile() },
                     onNeedFoodPreferences: { viewModel.requestFoodPreferences(message: $0) },
                     onEditFood: { viewModel.isEditingFood = true },
@@ -402,6 +417,8 @@ private struct HomeScreen: View {
     @StateObject private var shopping: ShoppingListViewModel
     @StateObject private var progress: ProgressViewModel
     @StateObject private var groups: GroupsViewModel
+    @StateObject private var workouts: WorkoutPlanViewModel
+    @Environment(\.scenePhase) private var scenePhase
 
     init(
         profile: UserProfile,
@@ -417,6 +434,8 @@ private struct HomeScreen: View {
         weighInStore: WeighInStore,
         groups: GroupService?,
         weeklyReviews: WeeklyReviewService?,
+        workoutPlans: WorkoutPlanService?,
+        workoutPlanStore: WorkoutPlanStore,
         onReviewApplied: @escaping @MainActor () async -> Void,
         onNeedFoodPreferences: @escaping (String) -> Void,
         onEditFood: @escaping () -> Void,
@@ -459,6 +478,12 @@ private struct HomeScreen: View {
             onReviewApplied: onReviewApplied
         ))
         _groups = StateObject(wrappedValue: GroupsViewModel(ownerId: userId, service: groups))
+        _workouts = StateObject(wrappedValue: WorkoutPlanViewModel(
+            ownerId: userId,
+            service: workoutPlans,
+            store: workoutPlanStore,
+            onNeedSportPreferences: onEditSport
+        ))
     }
 
     var body: some View {
@@ -469,6 +494,7 @@ private struct HomeScreen: View {
             shopping: shopping,
             progress: progress,
             groups: groups,
+            workouts: workouts,
             onEditFood: onEditFood,
             onEditSport: onEditSport,
             onOpenSettings: onOpenSettings
@@ -480,6 +506,13 @@ private struct HomeScreen: View {
                 await shopping.load()
                 // Envoie une pesée saisie hors ligne lors d'une session précédente.
                 await progress.syncPending()
+                // Envoie les séries saisies hors ligne, puis relit le programme de la semaine.
+                await workouts.load()
+            }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    Task { await workouts.syncPending() }
+                }
             }
             .onChange(of: profile) { _, newValue in
                 viewModel.update(newValue)

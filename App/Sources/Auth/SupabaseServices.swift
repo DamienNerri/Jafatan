@@ -12,6 +12,7 @@ struct SupabaseServices {
     let weighIns: SupabaseWeighInService
     let groups: SupabaseGroupService
     let weeklyReviews: SupabaseWeeklyReviewService
+    let workoutPlans: SupabaseWorkoutPlanService
 
     init(config: AppConfig) {
         let client = SupabaseClient(supabaseURL: config.supabaseURL, supabaseKey: config.supabaseAnonKey)
@@ -24,6 +25,7 @@ struct SupabaseServices {
         weighIns = SupabaseWeighInService(client: client)
         groups = SupabaseGroupService(client: client)
         weeklyReviews = SupabaseWeeklyReviewService(client: client)
+        workoutPlans = SupabaseWorkoutPlanService(client: client)
     }
 
     /// Services prêts à l'emploi, ou `nil` si `Config/Secrets.xcconfig` n'est pas rempli.
