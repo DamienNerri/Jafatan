@@ -1,9 +1,17 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct JafatanApp: App {
     /// Créés une seule fois ; `nil` si `Config/Secrets.xcconfig` n'est pas rempli.
     private let services: SupabaseServices? = SupabaseServices.makeDefault()
+    /// Gardé ici : le centre de notifications ne retient pas son délégué.
+    private let notificationDelegate = ForegroundNotificationDelegate()
+
+    init() {
+        // Minuteurs du mode cuisine : bannière et son même appli ouverte.
+        UNUserNotificationCenter.current().delegate = notificationDelegate
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -8,10 +8,18 @@ struct IngredientLine: Identifiable, Equatable {
     let name: String
 }
 
-/// Une étape numérotée (`id` = numéro affiché, à partir de 1).
+/// Une étape numérotée (`id` = numéro affiché, à partir de 1), avec sa durée de minuteur éventuelle.
 struct StepLine: Identifiable, Equatable {
     let id: Int
     let text: String
+    /// Durée du minuteur proposé sur l'étape, en secondes (`nil` : pas de minuteur).
+    let timerSeconds: Int?
+
+    init(id: Int, text: String, timerSeconds: Int? = nil) {
+        self.id = id
+        self.text = text
+        self.timerSeconds = timerSeconds
+    }
 }
 
 /// État de l'écran de détail d'une recette, pour le nombre de portions du repas (ou de la recette,
@@ -144,11 +152,24 @@ final class RecipeDetailViewModel: ObservableObject {
     }
 
     var steps: [StepLine] {
-        recipe.steps.enumerated().map { StepLine(id: $0.offset + 1, text: $0.element.text) }
+        recipe.steps.enumerated().map {
+            StepLine(id: $0.offset + 1, text: $0.element.text, timerSeconds: $0.element.timerSeconds)
+        }
     }
 
     /// Mode cuisine de cette recette : mêmes étapes et mêmes quantités mises à l'échelle (calculées en code).
-    func cookingModeViewModel(screen: ScreenAwakeControlling) -> CookingModeViewModel {
-        CookingModeViewModel(title: title, steps: steps, ingredients: ingredients, screen: screen)
+    func cookingModeViewModel(
+        screen: ScreenAwakeControlling,
+        notifications: TimerNotificationScheduling,
+        now: @escaping () -> Date = { Date() }
+    ) -> CookingModeViewModel {
+        CookingModeViewModel(
+            title: title,
+            steps: steps,
+            ingredients: ingredients,
+            screen: screen,
+            notifications: notifications,
+            now: now
+        )
     }
 }
