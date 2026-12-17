@@ -160,14 +160,42 @@ final class ProfileRowTests: XCTestCase {
         XCTAssertEqual(try row.toUserProfile().food, try food())
     }
 
-    func testOutOfRangeFoodPreferencesThrowInsteadOfBypassingBounds() throws {
+    func testOutOfRangeFoodPreferencesAreReadAsNotFilledWithoutBypassingBounds() throws {
         let row = try decodeRow(food: """
         {"diet":"omnivore","max_cooking_minutes":30,"budget":"normal","batch_cooking":false,"meals_per_day":9}
         """)
         XCTAssertEqual(row.foodPreferences, .invalid)
-        XCTAssertThrowsError(try row.toUserProfile()) { error in
-            XCTAssertEqual(error as? ProfileRowError, .invalidFoodPreferences)
+        // Le bloc hors bornes n'est jamais repris tel quel : il est redemandé.
+        XCTAssertNil(try row.toUserProfile().food)
+    }
+
+    func testUnreadableFoodPreferencesKeepBodyProfileAndSportPreferences() throws {
+        let row = try decodeRow(food: #"{"diet":"carnivore","allergens":["peanuts"]}"#, sport: sportJSON)
+        XCTAssertEqual(row.foodPreferences, .invalid)
+        let decoded = try row.toUserProfile()
+        XCTAssertNil(decoded.food)
+        XCTAssertEqual(decoded.sport, try sport())
+        XCTAssertEqual(decoded.body, try profile(pace: .slow).body)
+        XCTAssertEqual(decoded.goal, .loseWeight)
+        XCTAssertEqual(decoded.pace, .slow)
+    }
+
+    func testFoodPreferencesThatAreNotAnObjectAreReadAsNotFilled() throws {
+        for value in ["\"végétarien\"", "42", "[\"peanuts\"]", "true"] {
+            let row = try decodeRow(food: value)
+            XCTAssertEqual(row.foodPreferences, .invalid, value)
+            XCTAssertNil(try row.toUserProfile().food, value)
         }
+    }
+
+    func testUnknownAllergenMakesTheWholeFoodBlockUnreadable() throws {
+        // Pas de liste d'allergènes partielle : on redemande plutôt que de perdre une allergie en silence.
+        let row = try decodeRow(food: """
+        {"diet":"omnivore","allergens":["peanuts","lupin_from_the_future"],"max_cooking_minutes":30,
+         "budget":"normal","batch_cooking":false,"meals_per_day":3}
+        """)
+        XCTAssertEqual(row.foodPreferences, .invalid)
+        XCTAssertNil(try row.toUserProfile().food)
     }
 
     func testMissingFoodPreferencesColumnIsReadAsEmpty() throws {
@@ -224,15 +252,32 @@ final class ProfileRowTests: XCTestCase {
     }
 
     private func decodeRow(sport: String) throws -> ProfileRow {
+        try decodeRow(food: "{}", sport: sport)
+    }
+
+    private func decodeRow(food: String, sport: String) throws -> ProfileRow {
         let json = """
         {"id":"11111111-2222-3333-4444-555555555555","weight_kg":80,"height_cm":180,"age_years":30,
          "sex":"male","activity":"moderate","goal":"loseWeight","pace":"slow",
-         "food_preferences":{},"sport_preferences":\(sport),"updated_at":"2026-12-14T01:38:31Z"}
+         "food_preferences":\(food),"sport_preferences":\(sport),"updated_at":"2026-12-14T01:38:31Z"}
         """
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return try decoder.decode(ProfileRow.self, from: Data(json.utf8))
     }
+
+    /// Colonne `food_preferences` valide, égale à `food()`.
+    private let foodJSON = """
+    {"diet":"vegetarian","refused_foods":["olives"],"allergens":["peanuts"],"other_intolerances":"",
+     "max_cooking_minutes":25,"budget":"tight","batch_cooking":true,"meals_per_day":4}
+    """
+
+    /// Colonne `sport_preferences` valide, égale à `sport()`.
+    private let sportJSON = """
+    {"level":"intermediate","sessions_per_week":4,"session_minutes":50,"equipment":["bench","dumbbells"],
+     "disliked_exercises":["burpees"],"fixed_activities":[{"weekday":"tuesday","name":"Piscine","minutes":60}],
+     "injuries":""}
+    """
 
     func testEmptySportPreferencesObjectMeansNotFilledYet() throws {
         let row = try decodeRow(sport: "{}")
@@ -249,14 +294,101 @@ final class ProfileRowTests: XCTestCase {
         XCTAssertEqual(try row.toUserProfile().sport, try sport())
     }
 
-    func testOutOfRangeSportPreferencesThrowInsteadOfBypassingBounds() throws {
+    func testOutOfRangeSportPreferencesAreReadAsNotFilledWithoutBypassingBounds() throws {
         let row = try decodeRow(sport: """
         {"level":"beginner","sessions_per_week":12,"session_minutes":45,"equipment":["bodyweight"]}
         """)
         XCTAssertEqual(row.sportPreferences, .invalid)
+        XCTAssertNil(try row.toUserProfile().sport)
+    }
+
+    func testUnreadableSportPreferencesKeepBodyProfileAndFoodPreferences() throws {
+        let row = try decodeRow(food: foodJSON, sport: #"{"level":"olympian"}"#)
+        XCTAssertEqual(row.sportPreferences, .invalid)
+        let decoded = try row.toUserProfile()
+        XCTAssertNil(decoded.sport)
+        XCTAssertEqual(decoded.food, try food())
+        XCTAssertEqual(decoded.body, try profile(pace: .slow).body)
+    }
+
+    func testUnknownEquipmentMakesOnlyTheSportBlockUnreadable() throws {
+        let row = try decodeRow(food: foodJSON, sport: """
+        {"level":"intermediate","sessions_per_week":4,"session_minutes":50,"equipment":["jetpack"]}
+        """)
+        XCTAssertEqual(row.sportPreferences, .invalid)
+        XCTAssertEqual(row.foodPreferences, .value(try food()))
+        let decoded = try row.toUserProfile()
+        XCTAssertNil(decoded.sport)
+        XCTAssertEqual(decoded.food, try food())
+        XCTAssertEqual(decoded.goal, .loseWeight)
+    }
+
+    func testBothUnreadableBlocksAreReadAsNotFilled() throws {
+        let row = try decodeRow(food: #"{"diet":42}"#, sport: #"{"equipment":["jetpack"]}"#)
+        let decoded = try row.toUserProfile()
+        XCTAssertNil(decoded.food)
+        XCTAssertNil(decoded.sport)
+        XCTAssertEqual(decoded.body, try profile(pace: .slow).body)
+    }
+
+    func testUnknownSexStillThrowsEvenWithUnreadablePreferences() throws {
+        let json = """
+        {"id":"11111111-2222-3333-4444-555555555555","weight_kg":80,"height_cm":180,"age_years":30,
+         "sex":"other","activity":"moderate","goal":"loseWeight","pace":"slow",
+         "food_preferences":{"diet":42},"sport_preferences":{}}
+        """
+        let row = try JSONDecoder().decode(ProfileRow.self, from: Data(json.utf8))
         XCTAssertThrowsError(try row.toUserProfile()) { error in
-            XCTAssertEqual(error as? ProfileRowError, .invalidSportPreferences)
+            XCTAssertEqual(error as? ProfileRowError, .unknownValue(column: "sex", value: "other"))
         }
+    }
+
+    func testOutOfRangeBodyStillThrowsEvenWithUnreadablePreferences() throws {
+        let json = """
+        {"id":"11111111-2222-3333-4444-555555555555","weight_kg":80,"height_cm":180,"age_years":12,
+         "sex":"male","activity":"moderate","goal":"loseWeight","pace":"slow",
+         "food_preferences":{"diet":42},"sport_preferences":{"level":"olympian"}}
+        """
+        let row = try JSONDecoder().decode(ProfileRow.self, from: Data(json.utf8))
+        XCTAssertThrowsError(try row.toUserProfile()) { error in
+            XCTAssertEqual(error as? BodyProfileError, .ageOutOfRange)
+        }
+    }
+
+    func testUnreadableBlockIsNeverSentBackToTheServer() throws {
+        let row = try decodeRow(food: #"{"diet":"carnivore"}"#, sport: #"{"equipment":["jetpack"]}"#)
+        let resent = ProfileRow(profile: try row.toUserProfile(), userId: userId)
+        XCTAssertEqual(resent.foodPreferences, .empty)
+        XCTAssertEqual(resent.sportPreferences, .empty)
+
+        // Ni `null` ni `{}` : la colonne est omise, le serveur garde sa valeur.
+        let update = try keys(of: resent.updatePayload)
+        XCTAssertEqual(update, ["activity", "age_years", "goal", "height_cm", "pace", "sex", "weight_kg"])
+        let insert = try keys(of: resent.insertPayload)
+        XCTAssertEqual(insert, ["activity", "age_years", "goal", "height_cm", "id", "pace", "sex", "weight_kg"])
+
+        // Même la ligne relue telle quelle n'envoie pas ses blocs illisibles.
+        XCTAssertEqual(try keys(of: row.updatePayload), update)
+    }
+
+    func testUnreadableOtherBlockDoesNotPreventSendingTheFilledOne() throws {
+        let row = try decodeRow(food: foodJSON, sport: #"{"equipment":["jetpack"]}"#)
+        let resent = ProfileRow(profile: try row.toUserProfile(), userId: userId)
+        XCTAssertEqual(
+            try keys(of: resent.updatePayload),
+            ["activity", "age_years", "food_preferences", "goal", "height_cm", "pace", "sex", "weight_kg"]
+        )
+    }
+
+    func testRawColumnInitializerKeepsInvalidColumns() {
+        let row = ProfileRow(
+            id: userId, weightKg: 80, heightCm: 180, ageYears: 30,
+            sex: "male", activity: "moderate", goal: "loseWeight", pace: "slow",
+            foodPreferencesColumn: .invalid, sportPreferencesColumn: .empty
+        )
+        XCTAssertEqual(row.foodPreferences, .invalid)
+        XCTAssertEqual(row.sportPreferences, .empty)
+        XCTAssertNil(row.updatePayload.foodPreferences)
     }
 
     func testMissingSportPreferencesColumnIsReadAsEmpty() throws {

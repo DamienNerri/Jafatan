@@ -65,13 +65,19 @@ final class FakeRemoteProfileStore: RemoteProfileStore {
             activity: row.activity,
             goal: row.goal,
             pace: row.pace,
-            // Comme le serveur : sans préférences envoyées, la colonne garde sa valeur.
-            foodPreferences: row.foodPreferences.preferences ?? self.row?.foodPreferences.preferences,
-            sportPreferences: row.sportPreferences.preferences ?? self.row?.sportPreferences.preferences,
+            // Comme le serveur : sans préférences envoyées, la colonne garde sa valeur (même illisible).
+            foodPreferencesColumn: Self.kept(sent: row.foodPreferences, stored: self.row?.foodPreferences),
+            sportPreferencesColumn: Self.kept(sent: row.sportPreferences, stored: self.row?.sportPreferences),
             updatedAt: serverNow
         )
         self.row = saved
         return saved
+    }
+
+    /// Colonne après écriture : la valeur envoyée si le bloc est rempli, sinon la valeur en base.
+    private static func kept<P>(sent: PreferencesColumn<P>, stored: PreferencesColumn<P>?) -> PreferencesColumn<P> {
+        if sent.preferences != nil { return sent }
+        return stored ?? .empty
     }
 }
 
@@ -126,6 +132,31 @@ enum Fixtures {
 
     static func row(_ profile: UserProfile = Fixtures.profile(), owner: UUID, updatedAt: Date) -> ProfileRow {
         ProfileRow(profile: profile, userId: owner, updatedAt: updatedAt)
+    }
+
+    /// Ligne du serveur dont un ou deux blocs de préférences sont illisibles (édition manuelle,
+    /// valeur d'énumération inconnue venant d'une version plus récente).
+    static func rowWithUnreadable(
+        food unreadableFood: Bool = false,
+        sport unreadableSport: Bool = false,
+        _ profile: UserProfile = Fixtures.profile(),
+        owner: UUID,
+        updatedAt: Date
+    ) -> ProfileRow {
+        let base = row(profile, owner: owner, updatedAt: updatedAt)
+        return ProfileRow(
+            id: base.id,
+            weightKg: base.weightKg,
+            heightCm: base.heightCm,
+            ageYears: base.ageYears,
+            sex: base.sex,
+            activity: base.activity,
+            goal: base.goal,
+            pace: base.pace,
+            foodPreferencesColumn: unreadableFood ? .invalid : base.foodPreferences,
+            sportPreferencesColumn: unreadableSport ? .invalid : base.sportPreferences,
+            updatedAt: updatedAt
+        )
     }
 }
 

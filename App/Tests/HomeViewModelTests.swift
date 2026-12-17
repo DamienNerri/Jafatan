@@ -44,4 +44,11 @@ final class HomeViewModelTests: XCTestCase {
         let viewModel = HomeViewModel(profile: Fixtures.profile(sport: Fixtures.sport(level: .beginner, sessions: 1, fixed: [])))
         XCTAssertEqual(viewModel.sportSummary, "Débutant · 1 séance par semaine · 50 min")
     }
+
+    func testUnreadableServerBlocksInviteToFillThemAgain() throws {
+        let row = Fixtures.rowWithUnreadable(food: true, sport: true, owner: UUID(), updatedAt: Date())
+        let viewModel = HomeViewModel(profile: try row.toUserProfile())
+        XCTAssertEqual(viewModel.foodSummary, "Dis-nous ce que tu aimes manger pour des menus faits pour toi.")
+        XCTAssertEqual(viewModel.sportSummary, "Parle-nous de ton sport pour un programme taillé pour toi.")
+    }
 }

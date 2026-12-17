@@ -46,7 +46,9 @@ final class ProfileRepository {
 
         let remoteCached: CachedProfile?
         do {
-            // Une ligne invalide côté serveur est traitée comme absente : le local la remplacera.
+            // Une ligne dont le profil physique est invalide (valeur hors bornes, énumération de colonne
+            // inconnue) est traitée comme absente : le local la remplacera. Un bloc de préférences illisible
+            // ne rend pas la ligne absente : il est lu comme non rempli (`nil`) et n'est jamais renvoyé.
             remoteCached = try await remote.fetch(userId: userId).flatMap { try? CachedProfile(row: $0) }
         } catch {
             // Sans réseau : on garde le cache. Un ancien fichier sans propriétaire est rattaché à ce compte
