@@ -654,3 +654,115 @@ final class FakeGroupService: GroupService {
         sharing = settings
     }
 }
+
+/// Programme sportif en mémoire pour les tests (JAF-31).
+final class InMemoryWorkoutPlanStore: WorkoutPlanStore {
+    var stored: CachedWorkoutPlan?
+    private(set) var saveCount = 0
+
+    init(stored: CachedWorkoutPlan? = nil) {
+        self.stored = stored
+    }
+
+    func load() throws -> CachedWorkoutPlan? { stored }
+
+    func save(_ cached: CachedWorkoutPlan) throws {
+        saveCount += 1
+        stored = cached
+    }
+
+    func delete() throws { stored = nil }
+}
+
+/// Faux serveur des programmes sportifs : programme et erreurs programmables, panne réseau
+/// simulée, écritures enregistrées.
+final class FakeWorkoutPlanService: WorkoutPlanService {
+    /// Programme « en base » pour la semaine demandée.
+    var stored: StoredWorkoutPlan?
+    /// Programme qui devient celui de la semaine après une génération réussie.
+    var planAfterGenerate: StoredWorkoutPlan?
+    var generateError: WorkoutPlanServiceError?
+    var sessionsCapped = false
+    var planError: WorkoutPlanServiceError?
+    /// Simule l'absence de réseau : chaque appel lève `WorkoutPlanServiceError.network`.
+    var isOffline = false
+
+    private(set) var generateCalls: [PlanDay] = []
+    private(set) var planCalls: [PlanDay] = []
+    private(set) var savedSets: [DoneSet] = []
+    private(set) var doneWorkouts: [Int] = []
+
+    init(stored: StoredWorkoutPlan? = nil) {
+        self.stored = stored
+    }
+
+    func generate(weekStart: PlanDay) async throws -> Bool {
+        generateCalls.append(weekStart)
+        if isOffline { throw WorkoutPlanServiceError.network }
+        if let generateError { throw generateError }
+        if let planAfterGenerate { stored = planAfterGenerate }
+        return sessionsCapped
+    }
+
+    func plan(weekStart: PlanDay) async throws -> StoredWorkoutPlan? {
+        planCalls.append(weekStart)
+        if isOffline { throw WorkoutPlanServiceError.network }
+        if let planError { throw planError }
+        guard let stored, stored.weekStart == weekStart else { return nil }
+        return stored
+    }
+
+    func saveSets(_ sets: [DoneSet]) async throws {
+        if isOffline { throw WorkoutPlanServiceError.network }
+        savedSets.append(contentsOf: sets)
+        if let current = stored {
+            stored = sets.reduce(current) { $0.recording($1) }
+        }
+    }
+
+    func markDone(workoutId: Int) async throws {
+        if isOffline { throw WorkoutPlanServiceError.network }
+        doneWorkouts.append(workoutId)
+        stored = stored?.markingDone(workoutId: workoutId)
+    }
+}
+
+enum WorkoutFixtures {
+    /// Lundi 21 décembre 2026 (semaine de `MealFixtures.mondayNoon`).
+    static let monday = MealFixtures.monday
+
+    /// Squat : 2 séries de 10 à 16 kg, 90 s de repos. Pompes : 1 série de 12, poids du corps, 60 s.
+    static let squat = StoredWorkoutExercise(id: 11, position: 1, exerciseName: "Squat goblet",
+                                             sets: 2, reps: 10, plannedLoadKg: 16, restSeconds: 90)
+    static let pushUp = StoredWorkoutExercise(id: 12, position: 2, exerciseName: "Pompes",
+                                              sets: 1, reps: 12, plannedLoadKg: nil, restSeconds: 60)
+
+    static let strength = StoredWorkout(id: 1, scheduledOn: monday, kind: .strength,
+                                        durationMinutes: 45, exercises: [squat, pushUp])
+    static let swimming = StoredWorkout(id: 2, scheduledOn: monday.adding(days: 1), kind: .fixedActivity,
+                                        fixedActivityName: "Piscine", durationMinutes: 60)
+
+    /// Lundi : renforcement ; mardi : piscine (activité fixe) ; les autres jours : repos.
+    static func plan(id: Int = 7, weekStart: PlanDay = WorkoutFixtures.monday, doneSets: [DoneSet] = []) -> StoredWorkoutPlan {
+        let workouts = weekStart == monday ? [strength, swimming] : [
+            StoredWorkout(id: 50, scheduledOn: weekStart, kind: .cardio, durationMinutes: 30,
+                          exercises: [StoredWorkoutExercise(id: 51, position: 1, exerciseName: "Vélo",
+                                                            sets: 1, reps: 1, restSeconds: 0)]),
+        ]
+        return StoredWorkoutPlan(id: id, weekStart: weekStart, workouts: workouts, doneSets: doneSets)
+    }
+
+    static func cached(owner: UUID, plan: StoredWorkoutPlan = WorkoutFixtures.plan(),
+                       pendingSets: [DoneSet] = []) -> CachedWorkoutPlan {
+        var cached = CachedWorkoutPlan(ownerId: owner, plan: plan, savedAt: MealFixtures.mondayNoon)
+        for set in pendingSets {
+            cached = cached.recording(set, at: MealFixtures.mondayNoon)
+        }
+        return cached
+    }
+
+    static func set(_ exerciseId: Int, _ number: Int, reps: Int, load: Double?) -> DoneSet {
+        DoneSet(workoutExerciseId: exerciseId, setNumber: number, repsDone: reps, loadKg: load,
+                doneAt: MealFixtures.mondayNoon)
+    }
+}

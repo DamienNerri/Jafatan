@@ -562,6 +562,23 @@ final class RootViewModelTests: XCTestCase {
         XCTAssertNil(weighInStore.stored)
     }
 
+    func testDeleteAccountAlsoClearsWorkoutPlan() async throws {
+        let auth = FakeAuthService(storedUser: user)
+        let workoutStore = InMemoryWorkoutPlanStore(stored: WorkoutFixtures.cached(owner: user.id))
+        let root = RootViewModel(
+            store: InMemoryProfileStore(stored: Fixtures.cached(owner: user.id)),
+            remote: FakeRemoteProfileStore(),
+            auth: auth,
+            workoutPlans: FakeWorkoutPlanService(),
+            workoutPlanStore: workoutStore
+        )
+        await root.restoreSession()
+
+        try await root.deleteAccount()
+
+        XCTAssertNil(workoutStore.stored)
+    }
+
         func testRequestFoodPreferencesOpensSheetWithMessageThenSaveClearsIt() async throws {
         let root = makeRoot(store: InMemoryProfileStore(stored: Fixtures.cached(owner: user.id)))
         await root.restoreSession()

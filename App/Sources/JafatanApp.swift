@@ -9,7 +9,7 @@ struct JafatanApp: App {
     private let notificationDelegate = ForegroundNotificationDelegate()
 
     init() {
-        // Minuteurs du mode cuisine : bannière et son même appli ouverte.
+        // Minuteurs du mode cuisine et du repos en séance : bannière et son même appli ouverte.
         UNUserNotificationCenter.current().delegate = notificationDelegate
     }
 
@@ -24,7 +24,8 @@ struct JafatanApp: App {
                 shoppingLists: services?.shoppingLists,
                 weighIns: services?.weighIns,
                 groups: services?.groups,
-                weeklyReviews: services?.weeklyReviews
+                weeklyReviews: services?.weeklyReviews,
+                workoutPlans: services?.workoutPlans
             )
         }
     }

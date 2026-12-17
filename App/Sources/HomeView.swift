@@ -67,6 +67,7 @@ struct HomeView: View {
     var shopping: ShoppingListViewModel?
     var progress: ProgressViewModel?
     var groups: GroupsViewModel?
+    var workouts: WorkoutPlanViewModel?
     let onEditFood: () -> Void
     let onEditSport: () -> Void
     let onOpenSettings: () -> Void
@@ -81,6 +82,9 @@ struct HomeView: View {
                     .font(.title3)
                     .foregroundStyle(Color.jafTextPrimary)
                 TodaySection(mealPlan: mealPlan, favorites: favorites, shopping: shopping)
+                if let workouts {
+                    WorkoutTodaySection(workouts: workouts)
+                }
                 TargetsView(targets: viewModel.targets)
                 if let progress {
                     NavigationLink {
@@ -254,6 +258,35 @@ private struct TodaySection: View {
                 }
                 .buttonStyle(.plain)
             }
+        }
+    }
+}
+
+/// Séance du jour (à côté des repas) et accès au programme de la semaine (JAF-31).
+private struct WorkoutTodaySection: View {
+    @ObservedObject var workouts: WorkoutPlanViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("Séance du jour")
+            TodayWorkoutCard(viewModel: workouts)
+            NavigationLink {
+                WeekWorkoutsView(viewModel: workouts)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "figure.strengthtraining.traditional")
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                    Text("Mon programme de la semaine")
+                        .font(.headline)
+                        .foregroundStyle(Color.jafTextPrimary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .foregroundStyle(Color.jafTextSecondary)
+                }
+                .jafCardStyle()
+            }
+            .buttonStyle(.plain)
         }
     }
 }

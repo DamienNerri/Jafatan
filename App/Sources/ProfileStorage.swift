@@ -34,6 +34,11 @@ enum ProfileStorage {
         FileWeighInStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/weigh-ins.json"))
     }
 
+    /// Programme sportif consultable hors ligne, avec les séries en attente d'envoi (JAF-31).
+    static func defaultWorkoutPlanStore() -> FileWorkoutPlanStore {
+        FileWorkoutPlanStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/workout-plan.json"))
+    }
+
     private static func applicationSupport() -> URL {
         let fileManager = FileManager.default
         return (try? fileManager.url(
