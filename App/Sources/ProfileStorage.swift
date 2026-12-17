@@ -29,6 +29,11 @@ enum ProfileStorage {
         FileShoppingListStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/shopping-list.json"))
     }
 
+    /// Pesées consultables et saisissables hors ligne, à côté du profil.
+    static func defaultWeighInStore() -> FileWeighInStore {
+        FileWeighInStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/weigh-ins.json"))
+    }
+
     private static func applicationSupport() -> URL {
         let fileManager = FileManager.default
         return (try? fileManager.url(

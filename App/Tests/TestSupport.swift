@@ -489,3 +489,53 @@ final class FakeClock {
         now = now.addingTimeInterval(seconds)
     }
 }
+
+/// Pesées enregistrées en mémoire pour les tests (JAF-18).
+final class InMemoryWeighInStore: WeighInStore {
+    var stored: SavedWeighIns?
+    private(set) var saveCount = 0
+
+    init(stored: SavedWeighIns? = nil) {
+        self.stored = stored
+    }
+
+    func load() throws -> SavedWeighIns? { stored }
+
+    func save(_ saved: SavedWeighIns) throws {
+        saveCount += 1
+        stored = saved
+    }
+
+    func delete() throws { stored = nil }
+}
+
+/// Faux serveur `weigh_ins` : une pesée par jour (la dernière remplace), panne simulée, écritures enregistrées.
+final class FakeWeighInService: WeighInService {
+    /// Pesées « en base ».
+    var rows: [WeighInRow]
+    /// Simule l'absence de réseau : chaque appel lève `MealPlanServiceError.network`.
+    var isOffline = false
+    /// Erreur renvoyée par `fetchAll` (autre que réseau).
+    var fetchError: MealPlanServiceError?
+
+    private(set) var fetchCount = 0
+    private(set) var saved: [WeighInRow] = []
+
+    init(rows: [WeighInRow] = []) {
+        self.rows = rows
+    }
+
+    func fetchAll() async throws -> [WeighInRow] {
+        fetchCount += 1
+        if isOffline { throw MealPlanServiceError.network }
+        if let fetchError { throw fetchError }
+        return rows.sorted { $0.measuredOn < $1.measuredOn }
+    }
+
+    func save(_ row: WeighInRow) async throws {
+        if isOffline { throw MealPlanServiceError.network }
+        saved.append(row)
+        rows.removeAll { $0.measuredOn == row.measuredOn }
+        rows.append(row)
+    }
+}

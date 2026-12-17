@@ -27,10 +27,11 @@ insert into public.profiles (id, weight_kg, height_cm, age_years, sex, activity,
   ('11111111-1111-1111-1111-111111111111', 90, 180, 35, 'male', 'moderate', 'loseWeight', 'moderate'),
   ('22222222-2222-2222-2222-222222222222', 60, 165, 28, 'female', 'light', 'gainMass', 'slow');
 
-insert into public.weigh_ins (user_id, weight_kg) values
-  ('11111111-1111-1111-1111-111111111111', 90),
-  ('11111111-1111-1111-1111-111111111111', 89.5),
-  ('22222222-2222-2222-2222-222222222222', 60);
+-- Jours distincts : une seule pesée par jour et par utilisateur (JAF-18).
+insert into public.weigh_ins (user_id, weight_kg, measured_on) values
+  ('11111111-1111-1111-1111-111111111111', 90, '2020-01-01'),
+  ('11111111-1111-1111-1111-111111111111', 89.5, '2020-01-02'),
+  ('22222222-2222-2222-2222-222222222222', 60, '2020-01-01');
 
 -- ---------------------------------------------------------------------------
 -- Contraintes (garde-fous alignés sur JafatanCore)
