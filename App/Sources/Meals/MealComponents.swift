@@ -1,0 +1,152 @@
+import SwiftUI
+import JafatanCore
+
+/// Ligne d'un repas : type, titre de la recette, kcal et macros calculés en code.
+/// Un tap ouvre le détail de la recette.
+struct MealRowView: View {
+    let row: MealRowModel
+    let plan: StoredMealPlan
+
+    var body: some View {
+        if let recipe = row.recipe {
+            NavigationLink {
+                RecipeDetailView(viewModel: RecipeDetailViewModel(recipe: recipe, meal: row.meal, plan: plan))
+            } label: {
+                content(showChevron: true)
+            }
+            .buttonStyle(.plain)
+        } else {
+            content(showChevron: false)
+        }
+    }
+
+    private func content(showChevron: Bool) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(row.meal.mealType.label.uppercased())
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.accentColor)
+                Text(row.title)
+                    .strikethrough(row.isReplaced)
+                    .font(.headline)
+                    .foregroundStyle(Color.jafTextPrimary)
+                    .multilineTextAlignment(.leading)
+                if let values = row.values {
+                    MacrosLine(values: values)
+                } else {
+                    Text("Valeurs indisponibles pour ce repas")
+                        .font(.caption)
+                        .foregroundStyle(Color.jafTextSecondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if let values = row.values {
+                Text(MealPlanViewModel.kcalText(values))
+                    .font(.jafNumber(.subheadline))
+                    .foregroundStyle(Color.jafTextPrimary)
+            }
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .foregroundStyle(Color.jafTextSecondary)
+            }
+        }
+        .padding(.vertical, 6)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Protéines, glucides et lipides, aux couleurs du catalogue d'assets.
+struct MacrosLine: View {
+    let values: NutritionValues
+
+    var body: some View {
+        HStack(spacing: 10) {
+            macro("P", values.proteinG, Color.jafProtein)
+            macro("G", values.carbsG, Color.jafCarbs)
+            macro("L", values.fatG, Color.jafFat)
+        }
+        .font(.caption)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MealPlanViewModel.macrosText(values))
+    }
+
+    private func macro(_ letter: String, _ grams: Double, _ color: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text("\(letter) \(Int(grams.rounded())) g")
+                .foregroundStyle(Color.jafTextSecondary)
+        }
+    }
+}
+
+/// Carte d'un jour : repas puis total du jour face à la cible.
+struct DayCard: View {
+    let day: DayModel
+    let plan: StoredMealPlan
+    @ObservedObject var viewModel: MealPlanViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(day.label)
+                .font(.headline)
+                .foregroundStyle(Color.jafTextPrimary)
+            if day.meals.isEmpty {
+                Text("Aucun repas prévu ce jour-là.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.jafTextSecondary)
+            } else {
+                ForEach(day.meals) { row in
+                    MealRowView(row: row, plan: plan)
+                    if row.id != day.meals.last?.id {
+                        Divider()
+                    }
+                }
+                if let total = day.total {
+                    Divider()
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Total du jour")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Color.jafTextPrimary)
+                            Text(viewModel.gapText(total))
+                                .font(.caption)
+                                .foregroundStyle(Color.jafTextSecondary)
+                        }
+                        Spacer()
+                        Text(viewModel.totalText(total))
+                            .font(.jafNumber(.subheadline))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    MacrosLine(values: total)
+                }
+            }
+        }
+        .jafCardStyle()
+    }
+}
+
+/// Bouton « Générer mon plan » avec son état de chargement.
+struct GeneratePlanButton: View {
+    @ObservedObject var viewModel: MealPlanViewModel
+    var title = "Générer mon plan"
+
+    var body: some View {
+        Button {
+            Task { await viewModel.generate() }
+        } label: {
+            HStack(spacing: 8) {
+                if viewModel.isGenerating {
+                    ProgressView()
+                    Text("On prépare tes menus…")
+                } else {
+                    Image(systemName: "sparkles")
+                    Text(title)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(viewModel.isGenerating)
+    }
+}

@@ -13,4 +13,19 @@ enum ProfileStorage {
         )) ?? fileManager.temporaryDirectory
         return FileProfileStore(fileURL: base.appendingPathComponent("Jafatan/profile.json"))
     }
+
+    /// Cache hors ligne du dernier plan de repas, à côté du profil.
+    static func defaultMealPlanStore() -> FileMealPlanStore {
+        FileMealPlanStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/meal-plan.json"))
+    }
+
+    private static func applicationSupport() -> URL {
+        let fileManager = FileManager.default
+        return (try? fileManager.url(
+            for: .applicationSupportDirectory,
+            in: .userDomainMask,
+            appropriateFor: nil,
+            create: true
+        )) ?? fileManager.temporaryDirectory
+    }
 }
