@@ -122,6 +122,46 @@ final class ShoppingListTests: XCTestCase {
         assertItem(result.first, food: 1, 200, .g)
     }
 
+    func testFullyPastPeriodGivesEmptyList() throws {
+        // Aujourd'hui après la fin de la période : tous les repas sont passés.
+        let meals = [meal(start, 17), meal(start.adding(days: 2), 17)]
+        XCTAssertEqual(try list(meals, days: 3, today: start.adding(days: 3)), [])
+        XCTAssertEqual(try list(meals, days: 3, today: start.adding(days: 30)), [])
+    }
+
+    func testPeriodValidation() {
+        XCTAssertFalse(ShoppingPeriod(start: start, days: 0).isValid)
+        XCTAssertTrue(ShoppingPeriod(start: start, days: 1).isValid)
+        XCTAssertTrue(ShoppingPeriod(start: start, days: 14).isValid)
+        XCTAssertFalse(ShoppingPeriod(start: start, days: 15).isValid)
+        XCTAssertFalse(ShoppingPeriod.isValid(days: -1))
+    }
+
+    func testStartChoicesCoverTwoWeeksFromToday() {
+        let choices = ShoppingPeriod.startChoices(today: start)
+        XCTAssertEqual(choices.count, 14)
+        XCTAssertEqual(choices.first, start)
+        XCTAssertEqual(choices.last, start.adding(days: 13))
+        XCTAssertTrue(ShoppingPeriod.isValidStart(start, today: start))
+        XCTAssertTrue(ShoppingPeriod.isValidStart(start.adding(days: 13), today: start))
+        XCTAssertFalse(ShoppingPeriod.isValidStart(start.adding(days: 14), today: start))
+        XCTAssertFalse(ShoppingPeriod.isValidStart(start.adding(days: -1), today: start))
+    }
+
+    func testListFromStoredPlanUsesItsRecipesAndFoods() throws {
+        let recipe = Recipe(id: 17, title: "Solide", servings: 1, durationMinutes: 5, steps: [],
+                            ingredients: [Ingredient(foodId: 1, quantity: 100, unit: .g)])
+        let plan = StoredMealPlan(id: 1, startDate: start, days: 7,
+                                  meals: [meal(start, 17), meal(start.adding(days: 1), 17, servings: 2)],
+                                  recipes: [recipe], foods: [TestFoods.solid])
+        let sections = try ShoppingListCalculator.list(
+            plan: plan, period: ShoppingPeriod(start: start, days: 7), today: start)
+        assertItem(items(sections).first, food: 1, 300, .g)
+        let oneDay = try ShoppingListCalculator.list(
+            plan: plan, period: ShoppingPeriod(start: start, days: 1), today: start)
+        assertItem(items(oneDay).first, food: 1, 100, .g)
+    }
+
     // MARK: - Statuts
 
     func testReplacedAndEatenMealsAreExcluded() throws {

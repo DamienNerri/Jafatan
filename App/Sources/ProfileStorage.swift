@@ -24,6 +24,11 @@ enum ProfileStorage {
         FileFavoritesStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/favorites.json"))
     }
 
+    /// Liste de courses consultable hors ligne, à côté du profil.
+    static func defaultShoppingListStore() -> FileShoppingListStore {
+        FileShoppingListStore(fileURL: applicationSupport().appendingPathComponent("Jafatan/shopping-list.json"))
+    }
+
     private static func applicationSupport() -> URL {
         let fileManager = FileManager.default
         return (try? fileManager.url(

@@ -3,6 +3,8 @@ import Foundation
 /// Période couverte par une liste de courses : du jour `start` inclus, pendant `days` jours (1 à 14).
 public struct ShoppingPeriod: Equatable, Sendable {
     public static let allowedDays = 1...14
+    /// Les courses se font au plus tard 13 jours après aujourd'hui (deux semaines, aujourd'hui inclus).
+    public static let maxStartOffset = 13
 
     public let start: PlanDay
     public let days: Int
@@ -10,6 +12,22 @@ public struct ShoppingPeriod: Equatable, Sendable {
     public init(start: PlanDay, days: Int) {
         self.start = start
         self.days = days
+    }
+
+    /// `true` si le nombre de jours est accepté (1 à 14). L'écran s'en sert pour griser les choix
+    /// impossibles au lieu d'attendre l'erreur de `ShoppingListCalculator.list`.
+    public var isValid: Bool { Self.isValid(days: days) }
+
+    public static func isValid(days: Int) -> Bool { allowedDays.contains(days) }
+
+    /// Dates de courses proposées : d'aujourd'hui à aujourd'hui + 13 jours.
+    public static func startChoices(today: PlanDay) -> [PlanDay] {
+        (0...maxStartOffset).map { today.adding(days: $0) }
+    }
+
+    /// `true` si `start` fait partie des dates de courses proposées à partir de `today`.
+    public static func isValidStart(_ start: PlanDay, today: PlanDay) -> Bool {
+        today <= start && start <= today.adding(days: maxStartOffset)
     }
 
     /// Dernier jour inclus de la période.
@@ -60,6 +78,12 @@ public struct ShoppingSection: Equatable, Sendable {
 public enum ShoppingListError: Error, Equatable, LocalizedError {
     case invalidPeriod
     case unknownRecipe(Int)
+    /// Article ajouté à la main sans nom (vide ou seulement des espaces).
+    case emptyItemName
+    /// Article ajouté à la main dont le nom dépasse `SavedShoppingList.maxNameLength` caractères.
+    case itemNameTooLong
+    /// La liste a déjà `SavedShoppingList.maxLines` articles.
+    case tooManyItems
 
     public var errorDescription: String? {
         switch self {
@@ -67,6 +91,12 @@ public enum ShoppingListError: Error, Equatable, LocalizedError {
             return "Choisis une période de 1 à 14 jours."
         case .unknownRecipe(let id):
             return "La recette \(id) est introuvable."
+        case .emptyItemName:
+            return "Écris le nom de l'article à ajouter."
+        case .itemNameTooLong:
+            return "Nom trop long : \(SavedShoppingList.maxNameLength) caractères maximum."
+        case .tooManyItems:
+            return "Ta liste est pleine : \(SavedShoppingList.maxLines) articles maximum."
         }
     }
 }
@@ -105,7 +135,7 @@ public enum ShoppingListCalculator {
         period: ShoppingPeriod,
         today: PlanDay
     ) throws -> [ShoppingSection] {
-        guard ShoppingPeriod.allowedDays.contains(period.days) else {
+        guard period.isValid else {
             throw ShoppingListError.invalidPeriod
         }
 
@@ -147,6 +177,25 @@ public enum ShoppingListCalculator {
                 return a.key.family < b.key.family
             }
             return ShoppingSection(aisle: aisle, items: sorted.map { $0.item })
+        }
+    }
+
+    /// Liste de courses d'un plan de repas enregistré (recettes et aliments du plan).
+    public static func list(plan: StoredMealPlan, period: ShoppingPeriod, today: PlanDay) throws -> [ShoppingSection] {
+        let recipes = Dictionary(
+            plan.recipes.map { ($0.id, ShoppingRecipe(servings: $0.servings, ingredients: $0.ingredients)) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return try list(meals: plan.meals, recipes: recipes, foods: plan.foodsById, period: period, today: today)
+    }
+
+    /// Code stable de la famille d'unités d'une quantité (`mass`, `volume` ou `piece`), utilisé
+    /// dans l'identifiant d'une ligne de liste enregistrée.
+    static func familyCode(_ unit: IngredientUnit) -> String {
+        switch baseAmount(1, unit).0 {
+        case .mass: return "mass"
+        case .volume: return "volume"
+        case .piece: return "piece"
         }
     }
 

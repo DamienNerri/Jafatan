@@ -46,6 +46,12 @@ python3 -m unittest discover -s supabase/scripts/ciqual -p 'test_*.py'
 - RLS : chacun ne voit et ne modifie que ses recettes, plans, repas, journal et favoris ; une recette n'est visible que par son auteur (partage prévu à l'étape 7) ; impossible de rattacher un repas, un ingrédient, une entrée du journal ou un favori aux données d'un autre ; `anon` n'a aucun accès.
 - Une recette utilisée par un repas ou par le journal ne peut pas être supprimée (clé étrangère contrôlée en fin de transaction, pour que la suppression du compte passe en cascade).
 
+## Listes de courses (JAF-27)
+
+- `shopping_lists` : date des courses, jours couverts (1 à 14), `items` = tableau JSON (300 au plus) `{ id, food_id, name, quantity, unit, aisle, checked, manual }`, `updated_at` (heure de la modification sur l'iPhone : le dernier écrit gagne).
+- Quantités **calculées par JafatanCore** (`ShoppingListCalculator`), jamais en SQL ni par l'IA. L'identifiant (uuid) est créé sur l'iPhone pour enregistrer hors ligne.
+- RLS : chacun ne voit et ne modifie que ses listes ; `id` et `user_id` non modifiables ; `anon` n'a aucun accès ; suppression du compte → cascade. Tests : `supabase/tests/database/rls_shopping_lists.test.sql`.
+
 ## En local (Docker requis)
 
 ```sh

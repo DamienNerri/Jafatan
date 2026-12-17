@@ -31,9 +31,15 @@ public struct PlanDay: Hashable, Comparable, Codable, Sendable, CustomStringConv
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let components = calendar.dateComponents([.year, .month, .day], from: date)
-        self.year = components.year ?? 1970
-        self.month = components.month ?? 1
-        self.day = components.day ?? 1
+        // Le calendrier grégorien renvoie toujours l'année, le mois et le jour demandés : un manque
+        // serait un bug de Foundation. Mieux vaut s'arrêter que d'afficher (ou d'enregistrer) une
+        // date fausse comme le 1er janvier 1970.
+        guard let year = components.year, let month = components.month, let day = components.day else {
+            preconditionFailure("Calendrier grégorien sans année, mois ou jour pour \(date)")
+        }
+        self.year = year
+        self.month = month
+        self.day = day
     }
 
     /// Lit une date au format `"yyyy-MM-dd"`. Renvoie `nil` si le texte est invalide.
