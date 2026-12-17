@@ -98,4 +98,43 @@ final class ProfileSyncTests: XCTestCase {
         )
         XCTAssertThrowsError(try CachedProfile(row: row))
     }
+
+    // MARK: - Bloc de préférences illisible
+
+    private func rowWithUnreadableFood(updatedAt: Date) throws -> ProfileRow {
+        let json = """
+        {"id":"\(userId.uuidString)","weight_kg":80,"height_cm":180,"age_years":30,
+         "sex":"male","activity":"moderate","goal":"loseWeight","pace":"moderate",
+         "food_preferences":{"diet":"carnivore"},"sport_preferences":{}}
+        """
+        let row = try JSONDecoder().decode(ProfileRow.self, from: Data(json.utf8))
+        return ProfileRow(
+            id: row.id, weightKg: row.weightKg, heightCm: row.heightCm, ageYears: row.ageYears,
+            sex: row.sex, activity: row.activity, goal: row.goal, pace: row.pace,
+            foodPreferencesColumn: row.foodPreferences, sportPreferencesColumn: row.sportPreferences,
+            updatedAt: updatedAt
+        )
+    }
+
+    func testRowWithUnreadableBlockIsStillASyncedProfile() throws {
+        let row = try rowWithUnreadableFood(updatedAt: newer)
+        XCTAssertEqual(row.foodPreferences, .invalid)
+        let cached = try CachedProfile(row: row)
+        XCTAssertEqual(cached.ownerId, userId)
+        XCTAssertNil(cached.profile.food)
+        XCTAssertEqual(cached.updatedAt, newer)
+        XCTAssertFalse(cached.pendingUpload)
+    }
+
+    func testRowWithUnreadableBlockIsComparedByDateLikeAnyOther() throws {
+        let remote = try CachedProfile(row: try rowWithUnreadableFood(updatedAt: newer))
+        // Le serveur n'est plus « absent » : un cache plus ancien ne l'écrase pas.
+        XCTAssertEqual(
+            ProfileSync.resolve(local: try cached(owner: userId, at: older, pending: true), remote: remote, userId: userId),
+            .useRemote
+        )
+        XCTAssertEqual(ProfileSync.resolve(local: nil, remote: remote, userId: userId), .useRemote)
+        // Après adoption, le cache est identique au serveur : rien à renvoyer.
+        XCTAssertEqual(ProfileSync.resolve(local: remote, remote: remote, userId: userId), .useRemote)
+    }
 }

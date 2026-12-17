@@ -114,6 +114,106 @@ final class RootViewModelTests: XCTestCase {
         XCTAssertEqual(root.profile, profile)
     }
 
+    // MARK: - Bloc de préférences illisible sur le serveur
+
+    func testUnreadableServerFoodKeepsProfileAndSportWithoutQuestionnaire() async {
+        let server = Fixtures.profile(goal: .gainMass, sport: Fixtures.sport())
+        let store = InMemoryProfileStore()
+        let remote = FakeRemoteProfileStore(row: Fixtures.rowWithUnreadable(food: true, server, owner: user.id, updatedAt: newer))
+        let root = makeRoot(store: store, remote: remote)
+
+        await root.restoreSession()
+
+        XCTAssertEqual(root.profile, server)
+        XCTAssertNil(root.profile?.food)
+        XCTAssertEqual(root.profile?.sport, Fixtures.sport())
+        XCTAssertFalse(root.isLoadingProfile)
+        XCTAssertEqual(store.stored, Fixtures.cached(server, owner: user.id, updatedAt: newer))
+        XCTAssertEqual(remote.upsertCount, 0)
+    }
+
+    func testUnreadableServerSportKeepsProfileAndFood() async {
+        let server = Fixtures.profile(food: Fixtures.food())
+        let remote = FakeRemoteProfileStore(row: Fixtures.rowWithUnreadable(sport: true, server, owner: user.id, updatedAt: newer))
+        let root = makeRoot(remote: remote)
+
+        await root.restoreSession()
+
+        XCTAssertEqual(root.profile, server)
+        XCTAssertNil(root.profile?.sport)
+        XCTAssertEqual(root.profile?.food, Fixtures.food())
+        XCTAssertEqual(remote.upsertCount, 0)
+    }
+
+    func testUnreadableServerBlockIsNotResentInALoop() async {
+        let store = InMemoryProfileStore()
+        let remote = FakeRemoteProfileStore(row: Fixtures.rowWithUnreadable(food: true, sport: true, owner: user.id, updatedAt: newer))
+        let root = makeRoot(store: store, remote: remote)
+
+        await root.restoreSession()
+        await root.loadProfile(for: user)
+        await root.flushPending()
+
+        XCTAssertEqual(remote.upsertCount, 0)
+        XCTAssertEqual(store.stored?.pendingUpload, false)
+        XCTAssertEqual(remote.row?.foodPreferences, .invalid)
+        XCTAssertEqual(remote.row?.sportPreferences, .invalid)
+        XCTAssertEqual(root.profile, Fixtures.profile())
+    }
+
+    func testOlderPendingCacheDoesNotOverwriteServerWithUnreadableBlock() async {
+        // Avant : la ligne serveur était traitée comme absente et le cache plus ancien l'écrasait.
+        let local = Fixtures.profile(weightKg: 90)
+        let server = Fixtures.profile(weightKg: 76)
+        let store = InMemoryProfileStore(stored: Fixtures.cached(local, owner: user.id, updatedAt: older, pending: true))
+        let remote = FakeRemoteProfileStore(row: Fixtures.rowWithUnreadable(food: true, server, owner: user.id, updatedAt: newer))
+        let root = makeRoot(store: store, remote: remote)
+
+        await root.restoreSession()
+
+        XCTAssertEqual(remote.upsertCount, 0)
+        XCTAssertEqual(remote.row?.weightKg, 76)
+        XCTAssertEqual(root.profile, server)
+        XCTAssertEqual(store.stored, Fixtures.cached(server, owner: user.id, updatedAt: newer))
+    }
+
+    func testNewerPendingCacheIsSentWithoutTheUnreadableBlock() async {
+        let local = Fixtures.profile(weightKg: 78)
+        let store = InMemoryProfileStore(stored: Fixtures.cached(local, owner: user.id, updatedAt: newer, pending: true))
+        let remote = FakeRemoteProfileStore(row: Fixtures.rowWithUnreadable(food: true, Fixtures.profile(weightKg: 82), owner: user.id, updatedAt: older))
+        let root = makeRoot(store: store, remote: remote)
+
+        await root.restoreSession()
+
+        XCTAssertEqual(remote.upsertCount, 1)
+        let sent = remote.upsertedRows.last
+        XCTAssertEqual(sent?.foodPreferences, .empty)
+        XCTAssertNil(sent?.updatePayload.foodPreferences)
+        // Le serveur garde sa colonne : ni `null` ni `{}` envoyé à la place du bloc illisible.
+        XCTAssertEqual(remote.row?.foodPreferences, .invalid)
+        XCTAssertEqual(remote.row?.weightKg, 78)
+        XCTAssertEqual(root.profile, local)
+        XCTAssertEqual(store.stored?.pendingUpload, false)
+
+        // Plus rien à envoyer ensuite.
+        await root.loadProfile(for: user)
+        XCTAssertEqual(remote.upsertCount, 1)
+    }
+
+    func testRefillingUnreadableFoodSendsItToTheServer() async throws {
+        let remote = FakeRemoteProfileStore(row: Fixtures.rowWithUnreadable(food: true, owner: user.id, updatedAt: older))
+        let root = makeRoot(remote: remote)
+        await root.restoreSession()
+        XCTAssertNil(root.profile?.food)
+
+        try root.saveFoodLocally(Fixtures.food())
+        await root.didSaveFood()
+
+        XCTAssertEqual(remote.upsertCount, 1)
+        XCTAssertEqual(remote.row?.foodPreferences, .value(Fixtures.food()))
+        XCTAssertEqual(root.profile?.food, Fixtures.food())
+    }
+
     // MARK: - Enregistrement
 
     func testSaveUploadsAndStoresServerDate() async throws {

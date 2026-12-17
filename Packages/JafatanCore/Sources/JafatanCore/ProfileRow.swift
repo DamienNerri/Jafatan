@@ -4,10 +4,6 @@ import Foundation
 public enum ProfileRowError: Error, Equatable, Sendable {
     /// Une colonne d'énumération contient une valeur inconnue de l'app.
     case unknownValue(column: String, value: String)
-    /// `food_preferences` n'est pas un objet de préférences valide (valeur hors bornes, clé manquante…).
-    case invalidFoodPreferences
-    /// `sport_preferences` n'est pas un objet de préférences valide.
-    case invalidSportPreferences
 }
 
 /// Contenu d'une colonne jsonb de préférences (`food_preferences`, `sport_preferences`).
@@ -15,7 +11,10 @@ public enum PreferencesColumn<Preferences> {
     /// `{}` (valeur par défaut du serveur) : préférences pas encore remplies.
     case empty
     case value(Preferences)
-    /// Objet illisible ou hors bornes : `toUserProfile()` lève une erreur.
+    /// Objet illisible, hors bornes ou avec une valeur d'énumération inconnue (tout ou rien : aucune
+    /// récupération partielle). `toUserProfile()` lit ce bloc comme « non rempli » (`nil`) sans invalider
+    /// le profil physique ni l'autre bloc ; la colonne n'est jamais renvoyée au serveur tant qu'il n'est
+    /// pas rempli de nouveau.
     case invalid
 
     public init(_ preferences: Preferences?) {
@@ -85,6 +84,35 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         sportPreferences: SportPreferences? = nil,
         updatedAt: Date? = nil
     ) {
+        self.init(
+            id: id,
+            weightKg: weightKg,
+            heightCm: heightCm,
+            ageYears: ageYears,
+            sex: sex,
+            activity: activity,
+            goal: goal,
+            pace: pace,
+            foodPreferencesColumn: FoodPreferencesColumn(foodPreferences),
+            sportPreferencesColumn: SportPreferencesColumn(sportPreferences),
+            updatedAt: updatedAt
+        )
+    }
+
+    /// Ligne avec le contenu brut des colonnes de préférences (`.invalid` compris), comme relue du serveur.
+    public init(
+        id: UUID,
+        weightKg: Double,
+        heightCm: Double,
+        ageYears: Int,
+        sex: String,
+        activity: String,
+        goal: String,
+        pace: String,
+        foodPreferencesColumn: FoodPreferencesColumn,
+        sportPreferencesColumn: SportPreferencesColumn,
+        updatedAt: Date? = nil
+    ) {
         self.id = id
         self.weightKg = weightKg
         self.heightCm = heightCm
@@ -93,8 +121,8 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         self.activity = activity
         self.goal = goal
         self.pace = pace
-        self.foodPreferences = FoodPreferencesColumn(foodPreferences)
-        self.sportPreferences = SportPreferencesColumn(sportPreferences)
+        self.foodPreferences = foodPreferencesColumn
+        self.sportPreferences = sportPreferencesColumn
         self.updatedAt = updatedAt
     }
 
@@ -175,6 +203,10 @@ public struct ProfileRow: Codable, Equatable, Sendable {
 
     /// Profil de l'app. Repasse par `BodyProfile`, `FoodPreferences` et `SportPreferences` : une ligne hors bornes ne contourne
     /// pas les garde-fous.
+    ///
+    /// Lève une erreur seulement pour le profil physique (énumération inconnue, valeur hors bornes).
+    /// Chaque bloc de préférences est lu indépendamment : un bloc illisible devient `nil` (« non rempli »),
+    /// l'app redemande ce bloc, et le reste du profil reste valide.
     public func toUserProfile() throws -> UserProfile {
         guard let sex = Sex(rawValue: sex) else {
             throw ProfileRowError.unknownValue(column: "sex", value: self.sex)
@@ -199,20 +231,21 @@ public struct ProfileRow: Codable, Equatable, Sendable {
         switch foodPreferences {
         case .empty: food = nil
         case let .value(preferences): food = preferences
-        case .invalid: throw ProfileRowError.invalidFoodPreferences
+        // Pas de récupération partielle : mieux vaut redemander que perdre une allergie en silence.
+        case .invalid: food = nil
         }
         let sport: SportPreferences?
         switch sportPreferences {
         case .empty: sport = nil
         case let .value(preferences): sport = preferences
-        case .invalid: throw ProfileRowError.invalidSportPreferences
+        case .invalid: sport = nil
         }
         return UserProfile(body: body, goal: goal, pace: pace, food: food, sport: sport)
     }
 
     /// Colonnes modifiables par `UPDATE` (le droit SQL exclut `id` et les horodatages).
     /// `food_preferences` et `sport_preferences` ne sont envoyées que si elles sont remplies : un profil
-    /// sans préférences n'efface pas celles déjà enregistrées sur le serveur.
+    /// sans préférences (ou dont le bloc était illisible) n'efface pas celles déjà enregistrées sur le serveur.
     public var updatePayload: ProfileUpdatePayload {
         ProfileUpdatePayload(
             weightKg: weightKg,
