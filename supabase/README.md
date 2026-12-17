@@ -8,11 +8,34 @@
 
 - Table `foods` : un aliment par ligne (`id` = `alim_code` Ciqual), rayon de magasin (`aisle`, rawValue de `StoreAisle`), kcal, protéines, glucides et lipides pour 100 g, poids d'une pièce (`unit_weight_g`) et densité (`density_g_per_ml`) facultatifs.
 - Accès : lecture seule pour les utilisateurs connectés (RLS), aucun accès pour `anon`, aucune écriture via l'API.
-- Source : table de composition nutritionnelle **Ciqual** de l'ANSES (https://ciqual.anses.fr), **licence ouverte Etalab 2.0** : redistribution autorisée avec mention de la source. La version et la date du fichier utilisé seront indiquées ici avec la migration de données.
-- Règles d'import : valeurs **recopiées du fichier officiel**, jamais estimées ni générées par une IA ; « traces » ou « < x » → 0 ; valeur absente → aliment écarté.
-- Poids unitaires et densités ne sont pas des données Ciqual : chaque valeur ajoutée doit être listée ici avec sa source.
+- Source : table de composition nutritionnelle **Ciqual 2020** de l'ANSES (version 2020, fichier XML du 2020-07-07), publiée sur data.gouv.fr (jeu « Table de composition nutritionnelle des aliments Ciqual 2020 »), **licence ouverte Etalab 2.0** : redistribution autorisée avec mention de la source (ANSES, table Ciqual).
+- Règles d'import : valeurs **lues dans le fichier officiel**, jamais saisies à la main ni générées par une IA ; « traces » ou « < x » → 0 ; valeur absente ou « - », ou valeur hors des bornes des contraintes de la table (ex. une huile à plus de 900 kcal pour 100 g) → aliment écarté (listé en tête de la migration) ; constituants retenus : énergie en kcal (Règlement UE 1169/2011, code 328), protéines N × facteur de Jones (25000), glucides (31000), lipides (40000), chacun contrôlé par son code **et** son libellé.
+- Poids unitaires et densités ne sont pas des données Ciqual : chaque valeur ajoutée doit être listée ici avec sa source. **Aucune n'est renseignée pour l'instant** (colonnes `unit_weight_g` et `density_g_per_ml` vides) : on en ajoutera seulement avec une source citée.
 - Les calculs (conversion d'unités, valeurs d'une recette et d'une portion) sont faits dans `JafatanCore` (`RecipeNutritionCalculator`), jamais par l'IA.
-- **État** : la structure et la RLS sont en place ; les lignes Ciqual ne sont pas encore importées (fichier officiel inaccessible depuis l'environnement des agents).
+
+### Import automatique (`scripts/ciqual/`, JAF-41)
+
+L'environnement des agents n'a pas accès à data.gouv.fr ni à ciqual.anses.fr ; les runners GitHub Actions, si. Tout le téléchargement se fait donc dans la CI (`.github/workflows/ciqual-import.yml`), avec `scripts/ciqual/ciqual.py` (Python 3 standard, sans dépendance) :
+
+| Fichier | Rôle |
+| --- | --- |
+| `ciqual.py` | `discover` : cherche le jeu Ciqual de l'ANSES via l'API data.gouv.fr, télécharge la ressource XML, écrit `source.json` et `catalog.tsv`. `generate` : télécharge, **vérifie le SHA-256**, extrait la sélection et écrit la migration. |
+| `source.json` | Écrit par la CI : jeu de données, version, date, adresse officielle, adresse de téléchargement, SHA-256 et taille du fichier. |
+| `catalog.tsv` | Écrit par la CI : tous les aliments du fichier (code, nom, groupe, valeurs complètes ou non), pour choisir sans deviner. |
+| `selection.csv` | Écrit à la main : `alim_code,aisle,unit_weight_g,density_g_per_ml` (150 à 300 aliments courants, rayon = rawValue de `StoreAisle`). |
+| `test_ciqual.py`, `fixtures/` | Tests hors ligne sur une petite fixture **fictive** (valeurs inventées, pas des données Ciqual). |
+| `../migrations/20261217000000_foods_ciqual_data.sql` | **Généré, jamais édité à la main** : un `insert … on conflict (id) do nothing` (idempotent, non destructif). |
+
+- **Adresse du fichier** : l'adresse officielle de la ressource (`ciqual.anses.fr/…/XML_2020_07_07.zip`) et le lien stable data.gouv.fr répondent 404 depuis la refonte du site Ciqual. Le script les essaie d'abord, puis se replie sur la **copie brute (`id_`) du même fichier officiel archivée par Internet Archive** (`web.archive.org/web/20200703id_/<adresse officielle>`). `source.json` indique l'adresse réellement utilisée (`url`, `via`) à côté de l'adresse officielle (`official_url`).
+- **Empreinte** : confiance au premier téléchargement. Le SHA-256 calculé lors de la découverte est figé dans `source.json` puis vérifié à chaque génération : si le fichier change, l'import s'arrête.
+- **Workflow** : un push sur une branche `jaf-*-ciqual*` qui touche `scripts/ciqual/` lance les tests, puis `discover` (si `source.json` est absent) ou `generate`, et committe les fichiers générés sur la branche avec `GITHUB_TOKEN` (`contents: write` sur ce seul job, jamais sur `main` ni sur une pull request). Sur une pull request, la CI régénère la migration et échoue si elle diffère de celle du dépôt.
+- Changer la sélection : modifier `selection.csv` sur une branche `jaf-<n>-…ciqual…`, pousser, attendre le commit du bot, puis `git pull`.
+
+Tests du script :
+
+```sh
+python3 -m unittest discover -s supabase/scripts/ciqual -p 'test_*.py'
+```
 
 ## Recettes, plans de repas et favoris (JAF-10)
 

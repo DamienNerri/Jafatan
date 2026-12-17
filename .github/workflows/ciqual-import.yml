@@ -1,0 +1,91 @@
+name: Import Ciqual
+
+# JAF-41 : génère les données Ciqual (ANSES) de la table foods depuis le fichier officiel publié
+# sur data.gouv.fr. Les runners GitHub ont accès à Internet, pas l'environnement des agents.
+#
+# - push sur une branche jaf-*-ciqual* : tests, puis « discover » (si source.json est absent) ou
+#   « generate », puis commit des fichiers générés sur la branche avec GITHUB_TOKEN. Un push du
+#   GITHUB_TOKEN ne relance aucun workflow : pas de boucle (la CI complète est relancée par un
+#   commit suivant du Développeur).
+# - pull_request : tests, puis régénération et comparaison à la migration commitée (échec si différence).
+# Aucun secret nécessaire : le téléchargement est public.
+on:
+  push:
+    branches: ["jaf-*-ciqual*"]
+    paths:
+      - "supabase/scripts/ciqual/**"
+      - ".github/workflows/ciqual-import.yml"
+  pull_request:
+    paths:
+      - "supabase/scripts/ciqual/**"
+      - "supabase/migrations/20261217000000_foods_ciqual_data.sql"
+      - ".github/workflows/ciqual-import.yml"
+
+concurrency:
+  group: ciqual-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    name: Ciqual (génération sur la branche)
+    if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tests du script (hors ligne)
+        run: python3 -m unittest discover -s supabase/scripts/ciqual -p 'test_*.py' -v
+
+      - name: Découverte ou génération
+        run: |
+          if [ -f supabase/scripts/ciqual/source.json ]; then
+            python3 supabase/scripts/ciqual/ciqual.py generate
+          else
+            python3 supabase/scripts/ciqual/ciqual.py discover
+          fi
+
+      - name: Garde anti-migrations destructrices
+        run: bash supabase/scripts/check-destructive-migrations.sh
+
+      - name: Commit des fichiers générés
+        run: |
+          git add -A supabase/scripts/ciqual supabase/migrations
+          if git diff --cached --quiet; then
+            echo "Aucun fichier généré à committer."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "JAF-41 : fichiers Ciqual générés par la CI (ciqual-import)"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+  check:
+    name: Ciqual (tests + contrôle de régénération)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tests du script (hors ligne)
+        run: python3 -m unittest discover -s supabase/scripts/ciqual -p 'test_*.py' -v
+
+      - name: Régénérer la migration depuis le fichier officiel
+        run: python3 supabase/scripts/ciqual/ciqual.py generate
+
+      - name: Comparer à la migration commitée
+        run: |
+          if ! git diff --exit-code -- supabase/migrations/20261217000000_foods_ciqual_data.sql; then
+            echo "::error::La migration Ciqual commitée diffère de la régénération : elle ne doit jamais être éditée à la main."
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain -- supabase/migrations)" ]; then
+            echo "::error::La migration Ciqual n'est pas commitée."
+            exit 1
+          fi

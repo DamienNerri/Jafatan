@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="windows-1252"?>
+<!-- Données de test fictives (JAF-41) : ce ne sont pas des valeurs Ciqual. -->
+<TABLE>
+<ALIM>
+<alim_grp_code> 02 </alim_grp_code>
+<alim_ssgrp_code> 0201 </alim_ssgrp_code>
+<alim_ssssgrp_code> 000000 </alim_ssssgrp_code>
+<alim_code> 101 </alim_code>
+<alim_nom_fr> Légume de test, cru </alim_nom_fr>
+</ALIM>
+<ALIM>
+<alim_grp_code> 02 </alim_grp_code>
+<alim_ssgrp_code> 0201 </alim_ssgrp_code>
+<alim_ssssgrp_code> 000000 </alim_ssssgrp_code>
+<alim_code> 102 </alim_code>
+<alim_nom_fr> Fruit d'essai ; sucré </alim_nom_fr>
+</ALIM>
+<ALIM>
+<alim_grp_code> 03 </alim_grp_code>
+<alim_ssgrp_code> 0301 </alim_ssgrp_code>
+<alim_ssssgrp_code> 000000 </alim_ssssgrp_code>
+<alim_code> 103 </alim_code>
+<alim_nom_fr> Aliment incomplet </alim_nom_fr>
+</ALIM>
+</TABLE>

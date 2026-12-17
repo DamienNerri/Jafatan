@@ -1,0 +1,21 @@
+{
+  "dataset": {
+    "id": "5369a15fa3a729239d2065b7",
+    "page": "https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020",
+    "title": "Table de composition nutritionnelle des aliments Ciqual 2020"
+  },
+  "date": "2020-07-07",
+  "files": [
+    {
+      "official_url": "https://ciqual.anses.fr/cms/sites/default/files/inline-files/XML_2020_07_07.zip",
+      "published_checksum": null,
+      "sha256": "cab13941ca693b7007c2f0fed2288fd5b94073fe6d598c9773297cf37aa59ca8",
+      "size": 3554394,
+      "stable_url": "https://www.data.gouv.fr/fr/datasets/r/e31dd87c-8ad0-43e4-bdaa-af84ad243dc6",
+      "title": "Table Ciqual 2020 en Français au format XML ",
+      "url": "https://web.archive.org/web/20200703id_/https://ciqual.anses.fr/cms/sites/default/files/inline-files/XML_2020_07_07.zip",
+      "via": "copie brute du fichier officiel archivée par Internet Archive (adresse officielle hors ligne)"
+    }
+  ],
+  "version": "2020"
+}

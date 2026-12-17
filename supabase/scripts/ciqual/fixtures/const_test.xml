@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="windows-1252"?>
+<!-- Données de test fictives (JAF-41). -->
+<TABLE>
+<CONST>
+<const_code> 327 </const_code>
+<const_nom_fr> Energie, Règlement UE N° 1169/2011 (kJ/100 g) </const_nom_fr>
+</CONST>
+<CONST>
+<const_code> 328 </const_code>
+<const_nom_fr> Energie, Règlement UE N° 1169/2011 (kcal/100 g) </const_nom_fr>
+</CONST>
+<CONST>
+<const_code> 25000 </const_code>
+<const_nom_fr> Protéines, N x facteur de Jones (g/100 g) </const_nom_fr>
+</CONST>
+<CONST>
+<const_code> 31000 </const_code>
+<const_nom_fr> Glucides (g/100 g) </const_nom_fr>
+</CONST>
+<CONST>
+<const_code> 40000 </const_code>
+<const_nom_fr> Lipides (g/100 g) </const_nom_fr>
+</CONST>
+</TABLE>
