@@ -11,7 +11,8 @@ struct MealRowModel: Identifiable, Equatable {
 
     var title: String { recipe?.title ?? "Recette introuvable" }
     var isReplaced: Bool { meal.status == .replaced }
-    /// `true` si l'action « Propose-moi autre chose » est proposée sur cette ligne.
+    /// `true` si l'action « Propose-moi autre chose » (ou « Mettre une recette favorite ») est
+    /// proposée sur cette ligne.
     var canReplace: Bool { meal.isReplaceable }
 }
 
@@ -49,12 +50,15 @@ final class MealPlanViewModel: ObservableObject {
     @Published private(set) var isGenerating = false
     /// Identifiant du repas en cours de remplacement (« Propose-moi autre chose »), sinon `nil`.
     @Published private(set) var replacingMealId: Int?
+    /// Identifiant du repas sur lequel une recette favorite est en cours de placement, sinon `nil`.
+    @Published private(set) var placingMealId: Int?
     @Published private(set) var errorMessage: String?
     /// `true` quand le serveur n'a pas pu être joint et que le plan affiché vient du cache.
     @Published private(set) var isOffline = false
     @Published private(set) var profile: UserProfile
 
     private let service: MealPlanService?
+    private let favoritesService: FavoritesService?
     private let store: MealPlanStore
     private let ownerId: UUID
     private let now: () -> Date
@@ -67,6 +71,7 @@ final class MealPlanViewModel: ObservableObject {
         ownerId: UUID,
         service: MealPlanService?,
         store: MealPlanStore,
+        favoritesService: FavoritesService? = nil,
         now: @escaping () -> Date = Date.init,
         timeZone: TimeZone = .current,
         onNeedFoodPreferences: @escaping (String) -> Void = { _ in }
@@ -74,6 +79,7 @@ final class MealPlanViewModel: ObservableObject {
         self.profile = profile
         self.ownerId = ownerId
         self.service = service
+        self.favoritesService = favoritesService
         self.store = store
         self.now = now
         self.timeZone = timeZone
@@ -91,6 +97,9 @@ final class MealPlanViewModel: ObservableObject {
     var today: PlanDay { PlanDay(now(), in: timeZone) }
 
     var targetCalories: Int { profile.targets.calories }
+
+    /// Plancher calorique journalier (garde-fou santé de `JafatanCore`), jamais franchi.
+    var floorCalories: Double { NutritionCalculator.dailyCalorieFloor(profile.body, goal: profile.goal) }
 
     func update(_ profile: UserProfile) {
         self.profile = profile
@@ -152,7 +161,7 @@ final class MealPlanViewModel: ObservableObject {
     /// le plan. Sans préférences alimentaires, aucun appel : on ouvre d'abord leur écran.
     /// Ignoré pour un repas sans identifiant, déjà remplacé ou mangé, ou si un remplacement est en cours.
     func replace(_ row: MealRowModel) async {
-        guard replacingMealId == nil, !isGenerating, row.canReplace, let mealId = row.meal.id else { return }
+        guard !isBusyWithMeal, !isGenerating, row.canReplace, let mealId = row.meal.id else { return }
         guard profile.food != nil else {
             onNeedFoodPreferences(Self.foodPreferencesMessage)
             return
@@ -181,7 +190,59 @@ final class MealPlanViewModel: ObservableObject {
 
     /// `true` pendant le remplacement de ce repas.
     func isReplacing(_ row: MealRowModel) -> Bool {
-        row.meal.id != nil && row.meal.id == replacingMealId
+        guard let id = row.meal.id else { return false }
+        return id == replacingMealId || id == placingMealId
+    }
+
+    /// `true` si une action est déjà en cours sur un repas (remplacement ou placement d'un favori).
+    var isBusyWithMeal: Bool { replacingMealId != nil || placingMealId != nil }
+
+    // MARK: - Recettes favorites
+
+    /// Aperçu des portions d'une recette favorite placée sur ce repas, calculé en code
+    /// (`FavoritePlacement`, même règle que le serveur, qui fait foi). `nil` si elle ne rentre pas
+    /// dans les calories du repas ou si le calcul est impossible.
+    func favoriteServings(_ recipe: Recipe, foods: [Int: Food], for row: MealRowModel) -> Double? {
+        guard let plan, row.canReplace else { return nil }
+        return FavoritePlacement.servings(
+            recipe: recipe,
+            foods: foods,
+            replacing: row.meal,
+            in: plan,
+            targetKcal: Double(targetCalories),
+            floorKcal: floorCalories
+        )
+    }
+
+    /// « Mettre une recette favorite » : le serveur revérifie les préférences, calcule les portions
+    /// et remplace le repas ; on relit ensuite le plan. Renvoie `true` si le repas a été remplacé.
+    /// Ignoré pour un repas non prévu ou si une action est déjà en cours.
+    @discardableResult
+    func placeFavorite(_ recipe: Recipe, on row: MealRowModel) async -> Bool {
+        guard !isBusyWithMeal, !isGenerating, row.canReplace, let mealId = row.meal.id else { return false }
+        guard let favoritesService, let service else {
+            errorMessage = MealPlanServiceError.network.message
+            return false
+        }
+        placingMealId = mealId
+        errorMessage = nil
+        defer { placingMealId = nil }
+        do {
+            try await favoritesService.place(recipeId: recipe.id, mealId: mealId)
+        } catch {
+            errorMessage = (error as? MealPlanServiceError ?? .unknown).message
+            return false
+        }
+        // Le repas est remplacé côté serveur : on relit le plan (le cache reste affiché sinon).
+        do {
+            if let latest = try await service.latestPlan() {
+                show(latest)
+            }
+            isOffline = false
+        } catch {
+            isOffline = (error as? MealPlanServiceError) == .network
+        }
+        return true
     }
 
     func dismissError() {

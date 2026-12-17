@@ -4,6 +4,7 @@ import JafatanCore
 /// Repas de la semaine : 7 jours, repas par jour et bouton « Générer mon plan ».
 struct WeekMealsView: View {
     @ObservedObject var viewModel: MealPlanViewModel
+    var favorites: FavoritesViewModel?
 
     var body: some View {
         ScrollView {
@@ -21,7 +22,7 @@ struct WeekMealsView: View {
 
                 if let plan = viewModel.plan {
                     ForEach(viewModel.dayModels) { day in
-                        DayCard(day: day, plan: plan, viewModel: viewModel)
+                        DayCard(day: day, plan: plan, viewModel: viewModel, favorites: favorites)
                     }
                 } else if viewModel.isLoading {
                     ProgressView()

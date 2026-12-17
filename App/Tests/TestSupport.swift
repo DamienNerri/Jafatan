@@ -328,3 +328,61 @@ enum MealFixtures {
         )
     }
 }
+
+/// Cache des favoris en mémoire pour les tests.
+final class InMemoryFavoritesStore: FavoritesStore {
+    var stored: CachedFavorites?
+    private(set) var saveCount = 0
+
+    init(stored: CachedFavorites? = nil) {
+        self.stored = stored
+    }
+
+    func load() throws -> CachedFavorites? { stored }
+
+    func save(_ cached: CachedFavorites) throws {
+        saveCount += 1
+        stored = cached
+    }
+
+    func delete() throws { stored = nil }
+}
+
+/// Faux service des favoris : réponses programmables, appels comptés.
+final class FakeFavoritesService: FavoritesService {
+    /// Favoris « en base » renvoyés par `list`.
+    var favorites: FavoriteRecipes
+    var listError: MealPlanServiceError?
+    var toggleError: MealPlanServiceError?
+    var placeError: MealPlanServiceError?
+
+    private(set) var listCount = 0
+    private(set) var added: [Int] = []
+    private(set) var removed: [Int] = []
+    private(set) var placeCalls: [(recipeId: Int, mealId: Int)] = []
+
+    init(favorites: FavoriteRecipes = .empty) {
+        self.favorites = favorites
+    }
+
+    func list() async throws -> FavoriteRecipes {
+        listCount += 1
+        if let listError { throw listError }
+        return favorites
+    }
+
+    func add(recipeId: Int) async throws {
+        if let toggleError { throw toggleError }
+        added.append(recipeId)
+    }
+
+    func remove(recipeId: Int) async throws {
+        if let toggleError { throw toggleError }
+        removed.append(recipeId)
+    }
+
+    func place(recipeId: Int, mealId: Int) async throws {
+        placeCalls.append((recipeId, mealId))
+        if let placeError { throw placeError }
+    }
+}

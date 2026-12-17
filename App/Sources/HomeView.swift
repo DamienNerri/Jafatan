@@ -63,6 +63,7 @@ final class HomeViewModel: ObservableObject {
 struct HomeView: View {
     @ObservedObject var viewModel: HomeViewModel
     @ObservedObject var mealPlan: MealPlanViewModel
+    var favorites: FavoritesViewModel?
     let onEditFood: () -> Void
     let onEditSport: () -> Void
     let onOpenSettings: () -> Void
@@ -76,7 +77,7 @@ struct HomeView: View {
                 Text(viewModel.greeting)
                     .font(.title3)
                     .foregroundStyle(Color.jafTextPrimary)
-                TodaySection(mealPlan: mealPlan)
+                TodaySection(mealPlan: mealPlan, favorites: favorites)
                 TargetsView(targets: viewModel.targets)
                 PreferencesCard(
                     systemImage: "fork.knife",
@@ -114,6 +115,7 @@ struct HomeView: View {
 /// Repas du jour (kcal et macros calculés en code, total face à la cible) et accès à la semaine.
 private struct TodaySection: View {
     @ObservedObject var mealPlan: MealPlanViewModel
+    var favorites: FavoritesViewModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -121,7 +123,7 @@ private struct TodaySection: View {
             MealPlanStatusBanner(viewModel: mealPlan)
             if let plan = mealPlan.plan {
                 if let today = mealPlan.todayModel {
-                    DayCard(day: today, plan: plan, viewModel: mealPlan)
+                    DayCard(day: today, plan: plan, viewModel: mealPlan, favorites: favorites)
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Ton plan ne couvre pas aujourd'hui : prépare ta nouvelle semaine !")
@@ -146,7 +148,7 @@ private struct TodaySection: View {
                 .jafCardStyle()
             }
             NavigationLink {
-                WeekMealsView(viewModel: mealPlan)
+                WeekMealsView(viewModel: mealPlan, favorites: favorites)
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "calendar")
@@ -162,6 +164,25 @@ private struct TodaySection: View {
                 .jafCardStyle()
             }
             .buttonStyle(.plain)
+            if let favorites {
+                NavigationLink {
+                    FavoritesView(viewModel: favorites)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "heart.fill")
+                            .font(.title2)
+                            .foregroundStyle(Color.accentColor)
+                        Text("Mes recettes favorites")
+                            .font(.headline)
+                            .foregroundStyle(Color.jafTextPrimary)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(Color.jafTextSecondary)
+                    }
+                    .jafCardStyle()
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 }

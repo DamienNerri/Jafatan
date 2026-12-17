@@ -25,9 +25,7 @@ import {
 import { validate } from "../_shared/ai/validate.ts";
 import { bearerToken, json, refuse } from "../_shared/http.ts";
 import {
-  CatalogFood,
   checkReplacement,
-  recipeValues,
   ReplacementContext,
   replacementWindow,
 } from "../_shared/meal-plan/check.ts";
@@ -53,24 +51,11 @@ import {
   REPLACE_MEAL_PROMPT_VERSION,
 } from "../_shared/prompts/replace-meal.v1.ts";
 
+import { dayKcalAround, PlanMealRecord } from "../_shared/meal-plan/meals.ts";
+
 export type { FoodRecord, ProfileRecord } from "../_shared/meal-plan/context.ts";
-
-/** Recette d'un repas, avec ses ingrédients (lue avec le jeton de l'appelant). */
-export interface MealRecipeRecord {
-  title: string;
-  servings: number | string;
-  recipe_ingredients: { food_id: number; quantity: number | string; unit: string }[];
-}
-
-/** Repas d'un plan, avec sa recette. */
-export interface PlanMealRecord {
-  id: number;
-  date: string;
-  meal_type: string;
-  servings: number | string;
-  status: string;
-  recipe: MealRecipeRecord | null;
-}
+export type { MealRecipeRecord, PlanMealRecord } from "../_shared/meal-plan/meals.ts";
+export { mealKcal } from "../_shared/meal-plan/meals.ts";
 
 export interface ReplaceMealArgs {
   p_meal_id: number;
@@ -181,20 +166,15 @@ export async function handleReplaceMeal(req: Request, deps: ReplaceMealDeps): Pr
   const allFoodsById = new Map(allFoods.map((f) => [f.id, f]));
 
   // --- Calories recalculées en code (table foods complète) --------------------------------
-  const replacedKcal = mealKcal(meal, allFoodsById);
-  let otherDayKcal: number | null = 0;
-  for (const m of planMeals) {
-    if (m.id === mealId || m.date !== meal.date || m.status === "replaced") continue;
-    const kcal = mealKcal(m, allFoodsById);
-    otherDayKcal = kcal === null || otherDayKcal === null ? null : otherDayKcal + kcal;
-  }
-  if (replacedKcal === null || otherDayKcal === null) {
+  const kcal = dayKcalAround(planMeals, meal, allFoodsById);
+  if (!kcal) {
     return refuse(
       422,
       "meal_values_unknown",
       "Impossible de calculer les calories de ce jour : ce repas ne peut pas être remplacé.",
     );
   }
+  const { replacedKcal, otherDayKcal } = kcal;
 
   const ctx: ReplacementContext = {
     maxCookingMinutes: prefs.maxCookingMinutes,
@@ -302,35 +282,6 @@ function replacementInvalid(): Response {
     "replacement_invalid",
     "Impossible de trouver une autre recette qui respecte toutes tes contraintes. Réessaie dans un moment.",
   );
-}
-
-/** Calories d'un repas : valeurs de la recette ÷ portions de la recette × portions du repas. */
-export function mealKcal(
-  meal: PlanMealRecord,
-  foods: ReadonlyMap<number, CatalogFood>,
-): number | null {
-  const r = meal.recipe;
-  const recipeServings = Number(r?.servings);
-  const servings = Number(meal.servings);
-  if (!r || !(recipeServings > 0) || !(servings > 0) || !Number.isFinite(servings)) return null;
-  const ingredients = r.recipe_ingredients.map((i) => ({
-    food_id: i.food_id,
-    quantity: Number(i.quantity),
-    unit: i.unit as "g",
-  }));
-  if (ingredients.length === 0) return null;
-  const values = recipeValues(
-    {
-      key: "",
-      title: r.title,
-      servings: recipeServings,
-      duration_minutes: 1,
-      ingredients,
-      steps: [],
-    },
-    foods,
-  );
-  return values ? values.kcal / recipeServings * servings : null;
 }
 
 /** Arguments de `replace_meal` : seule la recette contrôlée est envoyée (sans clé interne). */

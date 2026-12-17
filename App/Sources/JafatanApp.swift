@@ -7,7 +7,12 @@ struct JafatanApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView(remote: services?.profiles, auth: services?.auth, mealPlans: services?.mealPlans)
+            RootView(
+                remote: services?.profiles,
+                auth: services?.auth,
+                mealPlans: services?.mealPlans,
+                favorites: services?.favorites
+            )
         }
     }
 }
