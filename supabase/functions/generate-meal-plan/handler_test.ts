@@ -83,7 +83,7 @@ const PREFS = {
 };
 
 // Homme, 80 kg, 180 cm, 30 ans, activité modérée, perte modérée :
-// cible 2345 kcal, plancher 1780 kcal (métabolisme de base), bornes [2110,5 ; 2579,5].
+// cible 2345 kcal, plancher 1500 kcal, bornes [2110,5 ; 2579,5].
 function profileRow(prefs: unknown = PREFS, extra: Partial<ProfileRecord> = {}): ProfileRecord {
   return {
     weight_kg: "80.00",
@@ -373,7 +373,7 @@ Deno.test("plan légèrement sous la cible : corrigé par ajustement des portion
 });
 
 Deno.test("plan sous le plancher calorique : rejeté (422), jamais enregistré", async () => {
-  // Portions 0,5 → ≈ 1173 kcal/jour ; l'ajustement est borné à ×1,25 → toujours < 1780.
+  // Portions 0,5 → ≈ 1173 kcal/jour ; l'ajustement est borné à ×1,25 → toujours < 1500.
   const s = setup([plan({ servings: 0.5 }), plan({ servings: 0.5 })]);
   const res = await handleGenerateMealPlan(request(), s.deps);
   assertEquals(res.status, 422);
@@ -491,7 +491,7 @@ Deno.test("le prompt envoyé à l'IA ne contient ni e-mail, ni identifiant, ni j
   assertEquals(prompt.includes(VALID_JWT), false);
   // Les cibles viennent du code.
   assertStringIncludes(prompt, "2345 kcal par jour");
-  assertStringIncludes(prompt, "jamais moins de 1780 kcal");
+  assertStringIncludes(prompt, "jamais moins de 1500 kcal");
 });
 
 Deno.test("e-mail saisi dans les intolérances : refusé avant tout appel à l'IA", async () => {

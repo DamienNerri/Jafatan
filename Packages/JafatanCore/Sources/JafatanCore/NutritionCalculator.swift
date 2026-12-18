@@ -19,16 +19,11 @@ public enum NutritionCalculator {
         }
     }
 
-    /// Plancher journalier d'un plan de repas : en perte de poids, jamais sous le métabolisme de base
-    /// ni sous le plancher du sexe ; sinon le plancher du sexe. Même règle que `dailyCalorieFloor`
+    /// Plancher journalier d'un plan de repas : le plancher du sexe, quel que soit l'objectif. Le
+    /// métabolisme de base n'est plus un plancher (validé par Damien, JAF-48). Même règle que `dailyCalorieFloor`
     /// côté serveur (`supabase/functions/_shared/nutrition/targets.ts`).
     public static func dailyCalorieFloor(_ profile: BodyProfile, goal: Goal) -> Double {
-        switch goal {
-        case .loseWeight:
-            return max(basalMetabolicRate(profile), minimumCalories(for: profile.sex))
-        case .gainMass:
-            return minimumCalories(for: profile.sex)
-        }
+        minimumCalories(for: profile.sex)
     }
 
     /// Ajustement appliqué à la dépense quotidienne selon l'objectif et la vitesse.
@@ -60,21 +55,20 @@ public enum NutritionCalculator {
         basalMetabolicRate(profile) * profile.activity.factor
     }
 
-    /// Calories cibles quotidiennes. En perte de poids, jamais sous le métabolisme de base ni sous le plancher du sexe.
+    /// Calories cibles quotidiennes. En perte de poids, jamais sous le plancher du sexe.
     public static func targetCalories(_ profile: BodyProfile, goal: Goal, pace: Pace) -> Double {
         let tdee = totalDailyEnergyExpenditure(profile)
         let target = tdee * (1 + adjustment(goal: goal, pace: pace))
         switch goal {
         case .loseWeight:
-            let floor = max(basalMetabolicRate(profile), minimumCalories(for: profile.sex))
-            return max(target, floor)
+            return max(target, dailyCalorieFloor(profile, goal: goal))
         case .gainMass:
             return target
         }
     }
 
     /// Cibles complètes : calories et macros.
-    /// Protéines : 2,0 g/kg en perte, 1,8 g/kg en prise de masse. Lipides : 25 % des calories. Glucides : le reste.
+    /// Protéines : 2,0 g/kg en perte, 1,8 g/kg en prise de masse, sur `proteinReferenceWeightKg`. Lipides : 25 % des calories. Glucides : le reste.
     public static func targets(_ profile: BodyProfile, goal: Goal, pace: Pace) -> NutritionTargets {
         macros(calories: targetCalories(profile, goal: goal, pace: pace).rounded(), profile: profile, goal: goal)
     }
@@ -139,10 +133,20 @@ public enum NutritionCalculator {
         return macros(calories: calories, profile: profile, goal: goal)
     }
 
+    /// IMC au-delà duquel le poids ne compte plus dans la cible de protéines.
+    public static let proteinReferenceBMI = 25.0
+
+    /// Poids de référence des protéines : le poids réel, plafonné à celui d'un IMC de 25. Sans ce
+    /// plafond, la cible serait bien trop haute pour une personne en surpoids (JAF-48).
+    public static func proteinReferenceWeightKg(_ profile: BodyProfile) -> Double {
+        let heightM = profile.heightCm / 100
+        return min(profile.weightKg, proteinReferenceBMI * heightM * heightM)
+    }
+
     /// Macros pour des calories déjà arrondies.
     static func macros(calories: Double, profile: BodyProfile, goal: Goal) -> NutritionTargets {
         let proteinPerKg = goal == .loseWeight ? 2.0 : 1.8
-        let protein = (profile.weightKg * proteinPerKg).rounded()
+        let protein = (proteinReferenceWeightKg(profile) * proteinPerKg).rounded()
         let fat = (calories * 0.25 / 9).rounded()
         let carbs = max(0, ((calories - protein * 4 - fat * 9) / 4).rounded())
         return NutritionTargets(

@@ -112,9 +112,9 @@ final class WeeklyReviewTests: XCTestCase {
                 }
             }
         }
-        // Petit profil : −300 kcal ramenés au plancher (métabolisme de base 1320,25).
+        // Petit profil : −300 kcal ramenés au plancher (1200).
         let p = try profile(weight: 60, height: 165, sex: .female, activity: .sedentary)
-        XCTAssertEqual(NutritionCalculator.adjustedCalories(p, goal: .loseWeight, pace: .moderate, adjustmentKcal: -300), 1320.25, accuracy: 0.001)
+        XCTAssertEqual(NutritionCalculator.adjustedCalories(p, goal: .loseWeight, pace: .moderate, adjustmentKcal: -300), 1200, accuracy: 0.001)
     }
 
     // MARK: - Fenêtres et données minimales

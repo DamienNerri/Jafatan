@@ -185,7 +185,7 @@ export function evaluateWeeklyReview(input: WeeklyReviewInput): WeeklyReviewOutc
     };
   }
 
-  // Le profil passe au poids de la tendance : BMR, plancher et vitesses restent justes.
+  // Le profil passe au poids de la tendance : dépense et vitesses restent justes.
   const newWeightKg = swiftRound(averages.current * 10) / 10;
   let reviewBody: BodyProfile;
   try {

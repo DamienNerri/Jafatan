@@ -153,7 +153,7 @@ public enum WeeklyReview {
             )
         }
 
-        // Le profil passe au poids de la tendance : BMR, plancher et vitesses restent justes.
+        // Le profil passe au poids de la tendance : dépense et vitesses restent justes.
         let newWeightKg = (averages.current * 10).rounded() / 10
         let reviewBody = (try? BodyProfile(
             weightKg: newWeightKg,

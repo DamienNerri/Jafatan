@@ -78,7 +78,7 @@ const PREFS = {
 };
 
 // Homme, 80 kg, 180 cm, 30 ans, activité modérée, perte modérée :
-// cible 2345 kcal, plancher 1780 kcal, bornes du jour [2110,5 ; 2579,5].
+// cible 2345 kcal, plancher 1500 kcal, bornes du jour [2110,5 ; 2579,5].
 function profileRow(prefs: unknown = PREFS): ProfileRecord {
   return {
     weight_kg: "80.00",
