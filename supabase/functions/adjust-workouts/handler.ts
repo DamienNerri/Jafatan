@@ -13,7 +13,7 @@
 //    dans le bloc de données. Contrôle en code (`checkAdjustment`) ; refus → UNE nouvelle
 //    demande, puis repli en code (`fallbackAdjustment`). IA indisponible → même repli.
 // 5. Enregistrement en une transaction (`apply_workout_adjustment`, RLS de l'appelant) ; 200
-//    `{ direction, adjusted_count, health_message? }`. Douleur → message de prudence fixé en code.
+//    `{ direction, adjusted_count, health_message? }`. Douleur → message de prudence fixé en code, fidèle à ce qui a été fait.
 // Ni le jeton ni les ressentis ne sont journalisés.
 
 import {
@@ -44,8 +44,9 @@ import {
   fallbackAdjustment,
   FeedbackRecord,
   normalizeAdjustment,
-  PAIN_HEALTH_MESSAGE,
+  painHealthMessage,
   remainingWorkouts,
+  removedPainfulCount,
   toAdjustable,
   WorkoutRecord,
 } from "../_shared/workout-plan/adjust.ts";
@@ -290,7 +291,13 @@ export async function handleAdjustWorkouts(
   }
 
   const response: Record<string, unknown> = { direction, adjusted_count: changed.length };
-  if (feedback.pain) response.health_message = PAIN_HEALTH_MESSAGE;
+  if (feedback.pain) {
+    // Le message ne décrit que ce qui a vraiment été fait (retrait, adaptation ou rien).
+    response.health_message = painHealthMessage(
+      removedPainfulCount(current, applied, painfulExercises),
+      changed.length,
+    );
+  }
   return json(200, response);
 }
 

@@ -72,8 +72,9 @@ function directionRules(input: AdjustWorkoutsPromptInput): string[] {
     case "up":
       return [
         "Séance réussie avec aisance : fais progresser légèrement les séances restantes.",
-        `- Pour chaque exercice : charge au plus +${l.progressionPercent} % ET séries × répétitions`,
-        `  au plus +${l.progressionPercent} % par rapport à aujourd'hui. Une seule petite marche.`,
+        `- Pour chaque exercice : soit la charge au plus +${l.progressionPercent} %, soit séries × répétitions`,
+        `  au plus +${l.progressionPercent} % par rapport à aujourd'hui, JAMAIS les deux sur un même`,
+        "  exercice. Une seule petite marche. Ne réduis jamais le repos.",
         "- Garde exactement les mêmes exercices (ni ajout, ni retrait) ; un exercice au poids du",
         "  corps reste sans charge.",
       ];
@@ -83,6 +84,7 @@ function directionRules(input: AdjustWorkoutsPromptInput): string[] {
         `- Volume de chaque séance (somme des séries × répétitions) réduit d'au moins ${l.deloadPercent} %,`,
         "  par exemple une série de moins par exercice.",
         "- Aucune charge ni aucun volume en hausse ; aucun nouvel exercice (tu peux en retirer).",
+        "- Ne réduis jamais le repos.",
       ];
     case "pain":
       return [
@@ -91,7 +93,10 @@ function directionRules(input: AdjustWorkoutsPromptInput): string[] {
         "  sollicite la zone indiquée dans « zone_douleur ».",
         "- Tu peux remplacer chaque exercice retiré par AU PLUS un exercice doux qui ne sollicite",
         "  pas cette zone ; une séance peut rester sans exercice.",
-        "- Aucune charge, aucun volume ni aucun nombre de séries en hausse.",
+        "- Un remplacement n'a pas plus de séries, de séries × répétitions ni de charge que",
+        "  l'exercice retiré (aucune charge si celui-ci était au poids du corps), et au moins",
+        "  autant de repos.",
+        "- Aucune charge, aucun volume ni aucun nombre de séries en hausse ; ne réduis jamais le repos.",
         "- Ne donne aucun diagnostic ni conseil médical.",
       ];
   }

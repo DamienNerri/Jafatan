@@ -10,7 +10,7 @@ import {
   DoneSetRecord,
   ExerciseRecord,
   FeedbackRecord,
-  PAIN_HEALTH_MESSAGE,
+  painHealthMessage,
   WorkoutRecord,
 } from "../_shared/workout-plan/adjust.ts";
 import {
@@ -136,7 +136,7 @@ function answer(workouts: unknown[]): string {
 }
 
 const UP_OK = answer([
-  { workout_id: 3, exercises: [ex("Squat goblet", 3, 11, 17.5), ex("Pompes", 3, 11)] },
+  { workout_id: 3, exercises: [ex("Squat goblet", 3, 10, 17.5), ex("Pompes", 3, 11)] },
   { workout_id: 5, exercises: [ex("Vélo 20 min", 1, 1), ex("Fentes", 3, 11)] },
 ]);
 
@@ -225,7 +225,7 @@ Deno.test("séance facile : hausse de +10 % au plus, enregistrée avec la versio
   assertEquals(s.applied[0].p_prompt_version, ADJUST_WORKOUTS_PROMPT_VERSION);
   // Séances restantes seulement : ni lundi (avant), ni le foot (activité fixe).
   assertEquals(s.applied[0].p_workouts.map((w) => w.workout_id), [3, 5]);
-  assertEquals(s.applied[0].p_workouts[0].exercises[0], ex("Squat goblet", 3, 11, 17.5));
+  assertEquals(s.applied[0].p_workouts[0].exercises[0], ex("Squat goblet", 3, 10, 17.5));
 });
 
 Deno.test("hausse au-delà de +10 % : refus, nouvelle demande, puis aucune hausse (journal none)", async () => {
@@ -309,6 +309,7 @@ Deno.test("IA indisponible pendant une hausse : aucune hausse, journal none", as
 // --- Douleur ---------------------------------------------------------------------------------
 
 const PAIN = feedback({ pain: true, pain_area: "Genou droit", pain_exercise_ids: [21] });
+const REMOVED_MESSAGE = painHealthMessage(1, 2);
 
 Deno.test("douleur : exercice retiré et message conseillant un professionnel de santé", async () => {
   const withoutSquat = answer([
@@ -319,7 +320,7 @@ Deno.test("douleur : exercice retiré et message conseillant un professionnel de
   const res = await handleAdjustWorkouts(request(), s.deps);
   assertEquals(res.status, 200);
   const body = await res.json();
-  assertEquals(body, { direction: "pain", adjusted_count: 2, health_message: PAIN_HEALTH_MESSAGE });
+  assertEquals(body, { direction: "pain", adjusted_count: 2, health_message: REMOVED_MESSAGE });
   assertStringIncludes(body.health_message, "professionnel de santé");
   assertStringIncludes(s.provider.prompts[0], "Exercices douloureux : Squat goblet.");
   assertEquals(s.applied[0].p_direction, "pain");
@@ -335,10 +336,27 @@ Deno.test("douleur : l'IA garde l'exercice douloureux deux fois → repli, exerc
   const res = await handleAdjustWorkouts(request(), s.deps);
   const body = await res.json();
   assertEquals(body.direction, "pain");
-  assertEquals(body.health_message, PAIN_HEALTH_MESSAGE);
+  assertEquals(body.health_message, REMOVED_MESSAGE);
   assertStringIncludes(s.provider.prompts[1], "signalé douloureux");
   assertEquals(s.applied[0].p_workouts[0].exercises.map((e) => e.name), ["Pompes"]);
   assertEquals(s.applied[0].p_prompt_version, null);
+});
+
+Deno.test("douleur par zone seule, séances adaptées : le message n'annonce aucun retrait", async () => {
+  const zoneOnly = feedback({ pain: true, pain_area: "Genou droit", pain_exercise_ids: [] });
+  const lighter = answer([
+    { workout_id: 3, exercises: [ex("Squat goblet", 2, 10, 16), ex("Pompes", 3, 10)] },
+    { workout_id: 5, exercises: [ex("Vélo 20 min", 1, 1), ex("Fentes", 3, 10)] },
+  ]);
+  const s = setup([lighter], { source: source({ feedback: zoneOnly }) });
+  const body = await (await handleAdjustWorkouts(request(), s.deps)).json();
+  assertEquals(body, {
+    direction: "pain",
+    adjusted_count: 1,
+    health_message: painHealthMessage(0, 1),
+  });
+  assertEquals(body.health_message.includes("retiré"), false);
+  assertStringIncludes(body.health_message, "professionnel de santé");
 });
 
 Deno.test("douleur avec un e-mail dans la zone : IA non appelée, repli en code", async () => {
@@ -347,7 +365,7 @@ Deno.test("douleur avec un e-mail dans la zone : IA non appelée, repli en code"
   });
   const res = await handleAdjustWorkouts(request(), s.deps);
   assertEquals(res.status, 200);
-  assertEquals((await res.json()).health_message, PAIN_HEALTH_MESSAGE);
+  assertEquals((await res.json()).health_message, REMOVED_MESSAGE);
   assertEquals(s.provider.prompts.length, 0);
   assertEquals(s.applied[0].p_workouts[0].exercises.map((e) => e.name), ["Pompes"]);
 });
@@ -360,7 +378,7 @@ Deno.test("douleur sans séance restante : message de prudence, journal sans IA"
   assertEquals(await res.json(), {
     direction: "pain",
     adjusted_count: 0,
-    health_message: PAIN_HEALTH_MESSAGE,
+    health_message: painHealthMessage(0, 0),
   });
   assertEquals(s.provider.prompts.length, 0);
   assertEquals(s.applied[0].p_workouts, []);
@@ -371,7 +389,7 @@ Deno.test("douleur sans séance restante : message de prudence, journal sans IA"
 Deno.test("séances faites, commencées ou fixes jamais envoyées à l'IA ni modifiées", async () => {
   const started = { ...FRIDAY, has_done_sets: true };
   const s = setup([
-    answer([{ workout_id: 3, exercises: [ex("Squat goblet", 3, 11, 17.5), ex("Pompes", 3, 11)] }]),
+    answer([{ workout_id: 3, exercises: [ex("Squat goblet", 3, 10, 17.5), ex("Pompes", 3, 11)] }]),
   ], { source: source({ plan_workouts: [MONDAY, SOURCE, WEDNESDAY, FOOT, started] }) });
   const res = await handleAdjustWorkouts(request(), s.deps);
   assertEquals(await res.json(), { direction: "up", adjusted_count: 1 });

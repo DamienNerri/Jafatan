@@ -4,8 +4,9 @@
 // - `decideDirection` : douleur > séance dure (baisse) > séance facile (hausse) > rien ; une seule
 //   hausse par programme, donc +10 % au plus par semaine ;
 // - `checkAdjustment` : contrôle la proposition de l'IA (mêmes séances, exercices douloureux et
-//   détestés absents, +10 % au plus par exercice en hausse, volume de chaque séance ≤ 90 % en
-//   baisse, aucune hausse sinon, bornes de `checkPlan`) ;
+//   détestés absents, +10 % au plus par exercice en hausse et sur la charge OU le volume, jamais
+//   les deux, volume de chaque séance ≤ 90 % en baisse, aucune hausse sinon, repos jamais réduit,
+//   remplacement en douleur jamais plus intense que l'exercice retiré, bornes de `checkPlan`) ;
 // - `fallbackAdjustment` : ajustement prudent fait par le code seul (IA indisponible ou refusée).
 // Les messages, en français, sont renvoyés tels quels à l'IA dans la nouvelle demande.
 
@@ -30,9 +31,44 @@ import type { DraftExercise } from "./schema.ts";
 
 export type AdjustDirection = "up" | "down" | "pain" | "none";
 
-/** Message de prudence renvoyé à l'app dès qu'une douleur est signalée (fixé en code). */
-export const PAIN_HEALTH_MESSAGE =
-  "Douleur signalée : on a retiré les exercices concernés et allégé tes prochaines séances. Si elle persiste, parles-en à un professionnel de santé.";
+/** Conseil de prudence, toujours présent dans le message de douleur (fixé en code). */
+export const PAIN_HEALTH_ADVICE = "Si elle persiste, parles-en à un professionnel de santé.";
+
+/**
+ * Message de prudence renvoyé à l'app dès qu'une douleur est signalée (fixé en code). Il ne
+ * décrit que ce qui a vraiment été fait : exercices douloureux retirés, séances adaptées, ou rien.
+ */
+export function painHealthMessage(removedPainful: number, adjustedCount: number): string {
+  if (removedPainful > 0) {
+    return `Douleur signalée : on a retiré les exercices concernés de tes prochaines séances. ${PAIN_HEALTH_ADVICE}`;
+  }
+  if (adjustedCount > 0) {
+    return `Douleur signalée : on a adapté tes prochaines séances. ${PAIN_HEALTH_ADVICE}`;
+  }
+  return `Douleur signalée : ménage-toi et écoute ton corps. ${PAIN_HEALTH_ADVICE}`;
+}
+
+/** Nombre d'exercices signalés douloureux présents avant l'ajustement et absents après. */
+export function removedPainfulCount(
+  current: readonly AdjustableWorkout[],
+  applied: AdjustmentDraft | null,
+  painfulExercises: readonly string[],
+): number {
+  const painful = painfulExercises.map(foldText).filter((d) => d !== "");
+  if (!applied || painful.length === 0) return 0;
+  const after = new Map(
+    applied.workouts.map((w) => [w.workout_id, new Set(w.exercises.map((e) => foldText(e.name)))]),
+  );
+  let count = 0;
+  for (const w of current) {
+    const kept = after.get(w.workout_id);
+    for (const e of w.exercises) {
+      const folded = foldText(e.name);
+      if (painful.some((d) => isDislikedMatch(folded, d)) && !kept?.has(folded)) count++;
+    }
+  }
+  return count;
+}
 
 /** Ressenti lu en base, SANS le commentaire libre (jamais lu par la fonction). */
 export interface FeedbackRecord {
@@ -141,6 +177,8 @@ export function decideDirection(
 /**
  * Séances encore ajustables : prévues, ni activité fixe ni commencées, avec au moins un exercice,
  * datées après la séance source. Triées par date.
+ * Pas de filtre par semaine : un programme couvre une seule semaine (`week_start`), donc ses
+ * séances sont toutes dans la semaine. À revoir si un programme couvre un jour plusieurs semaines.
  */
 export function remainingWorkouts(
   source: WorkoutRecord,
@@ -256,7 +294,7 @@ export function checkAdjustment(
       if (!previous.has(key)) previous.set(key, e);
     }
     const keptKeys = new Set<string>();
-    let added = 0;
+    const addedExercises: { e: DraftExercise; ex: string }[] = [];
     let totalSets = 0;
 
     w.exercises.forEach((e, j) => {
@@ -273,7 +311,7 @@ export function checkAdjustment(
 
       const old = previous.get(folded);
       if (!old) {
-        added++;
+        addedExercises.push({ e, ex });
         if (ctx.direction !== "pain") {
           problems.push(`${ex} : nouvel exercice interdit, garde les exercices prévus.`);
         }
@@ -286,7 +324,11 @@ export function checkAdjustment(
     if (totalSets > maxSets) {
       problems.push(`${label} : ${totalSets} séries au total, ${maxSets} au plus pour ce niveau.`);
     }
-    const removed = [...previous.keys()].filter((k) => !keptKeys.has(k)).length;
+    const removedExercises = [...previous.entries()]
+      .filter(([k]) => !keptKeys.has(k))
+      .map(([, e]) => e);
+    const removed = removedExercises.length;
+    const added = addedExercises.length;
     if (ctx.direction === "up" && removed > 0) {
       problems.push(`${label} : garde tous les exercices prévus.`);
     }
@@ -295,6 +337,8 @@ export function checkAdjustment(
         problems.push(
           `${label} : ${added} exercice(s) ajouté(s) pour ${removed} retiré(s), au plus un remplacement par exercice retiré.`,
         );
+      } else {
+        problems.push(...replacementProblems(addedExercises, removedExercises));
       }
       const beforeSets = before.exercises.reduce((sum, e) => sum + e.sets, 0);
       if (totalSets > beforeSets) {
@@ -351,7 +395,54 @@ function boundsProblems(e: DraftExercise, ex: string): string[] {
   return problems;
 }
 
-/** Exercice conservé : +10 % au plus en hausse, aucune hausse sinon. */
+/**
+ * Remplacement doux d'un exercice retiré (douleur) : jamais plus intense que lui, c'est-à-dire
+ * au plus autant de séries et de séries × répétitions, pas plus de charge (aucune si l'exercice
+ * retiré était au poids du corps) et au moins autant de repos. Chaque exercice retiré ne
+ * justifie qu'un remplacement (appariement).
+ */
+export function isGentlerThan(e: DraftExercise, removed: DraftExercise): boolean {
+  if (!Number.isFinite(e.sets) || !Number.isFinite(e.reps)) return false;
+  if (e.sets > removed.sets || volume(e) > volume(removed)) return false;
+  if (!(e.rest_seconds >= removed.rest_seconds)) return false;
+  const load = e.load_kg ?? 0;
+  const removedLoad = removed.load_kg ?? 0;
+  return Number.isFinite(load) && load <= removedLoad;
+}
+
+function replacementProblems(
+  added: readonly { e: DraftExercise; ex: string }[],
+  removed: readonly DraftExercise[],
+): string[] {
+  // Appariement (chemins augmentants) : chaque ajout doit trouver son exercice retiré.
+  const owner: (number | undefined)[] = removed.map(() => undefined);
+  const tryMatch = (i: number, visited: Set<number>): boolean => {
+    for (let r = 0; r < removed.length; r++) {
+      if (visited.has(r) || !isGentlerThan(added[i].e, removed[r])) continue;
+      visited.add(r);
+      const current = owner[r];
+      if (current === undefined || tryMatch(current, visited)) {
+        owner[r] = i;
+        return true;
+      }
+    }
+    return false;
+  };
+  const problems: string[] = [];
+  added.forEach(({ ex }, i) => {
+    if (!tryMatch(i, new Set())) {
+      problems.push(
+        `${ex} : remplacement plus intense que l'exercice retiré (au plus autant de séries, de séries × répétitions et de charge, au moins autant de repos).`,
+      );
+    }
+  });
+  return problems;
+}
+
+/**
+ * Exercice conservé : en hausse, +10 % au plus sur la charge OU le volume (jamais les deux) ;
+ * aucune hausse sinon ; repos jamais réduit.
+ */
 function keptProblems(
   e: DraftExercise,
   old: DraftExercise,
@@ -360,6 +451,18 @@ function keptProblems(
 ): string[] {
   const problems: string[] = [];
   const up = direction === "up";
+  if (Number.isFinite(e.rest_seconds) && e.rest_seconds < old.rest_seconds) {
+    problems.push(
+      `${ex} : repos de ${e.rest_seconds} s, ${old.rest_seconds} s au moins (ne réduis jamais le repos).`,
+    );
+  }
+  const loadUp = old.load_kg !== undefined && e.load_kg !== undefined && e.load_kg > old.load_kg;
+  const volumeUp = Number.isFinite(e.sets) && Number.isFinite(e.reps) && volume(e) > volume(old);
+  if (loadUp && volumeUp) {
+    problems.push(
+      `${ex} : charge et volume en hausse, augmente la charge OU les séries × répétitions, pas les deux.`,
+    );
+  }
   if (old.load_kg === undefined) {
     if (e.load_kg !== undefined && e.load_kg > 0) {
       problems.push(`${ex} : exercice au poids du corps, n'ajoute pas de charge.`);

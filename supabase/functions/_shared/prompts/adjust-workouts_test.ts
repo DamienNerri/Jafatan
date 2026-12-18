@@ -59,10 +59,16 @@ Deno.test("prompt d'ajustement : ressentis, performances, séances restantes, r�
 
 Deno.test("prompt d'ajustement : règles de hausse et de baisse venues du code", () => {
   const up = buildAdjustWorkoutsPrompt({ ...INPUT, direction: "up" });
-  assertStringIncludes(up, "charge au plus +10 % ET séries × répétitions");
+  assertStringIncludes(up, "soit la charge au plus +10 %, soit séries × répétitions");
+  assertStringIncludes(up, "JAMAIS les deux");
+  assertStringIncludes(up, "Ne réduis jamais le repos");
   assertEquals(up.includes("Retire tous les exercices"), false);
   const down = buildAdjustWorkoutsPrompt({ ...INPUT, direction: "down" });
   assertStringIncludes(down, "réduit d'au moins 10 %");
+  assertStringIncludes(down, "Ne réduis jamais le repos");
+  const pain = buildAdjustWorkoutsPrompt(INPUT);
+  assertStringIncludes(pain, "Un remplacement n'a pas plus de séries");
+  assertStringIncludes(pain, "ne réduis jamais le repos");
 });
 
 Deno.test("prompt d'ajustement : textes libres uniquement dans le bloc de données", () => {

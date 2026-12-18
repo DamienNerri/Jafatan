@@ -9,11 +9,15 @@ import {
   ExerciseRecord,
   fallbackAdjustment,
   FeedbackRecord,
+  isGentlerThan,
   maxDeloadedVolume,
   maxIncreasedLoad,
   maxIncreasedVolume,
   missedRepsPercent,
+  PAIN_HEALTH_ADVICE,
+  painHealthMessage,
   remainingWorkouts,
+  removedPainfulCount,
   toAdjustable,
   WorkoutRecord,
 } from "./adjust.ts";
@@ -156,12 +160,48 @@ function check(workouts: AdjustableWorkout[], c: AdjustContext): string[] {
   return checkAdjustment({ workouts }, CURRENT, c).problems;
 }
 
-Deno.test("hausse : +10 % de charge et de volume acceptés", () => {
+Deno.test("hausse : +10 % de charge OU de volume acceptés", () => {
   const draft = [
-    { workout_id: 12, exercises: [ex("Squat goblet", 3, 11, 17.5), ex("Pompes", 3, 11)] },
+    { workout_id: 12, exercises: [ex("Squat goblet", 3, 10, 17.5), ex("Pompes", 3, 11)] },
     { workout_id: 15, exercises: [ex("Vélo 20 min", 1, 1), ex("Fentes", 3, 11)] },
   ];
   assertEquals(check(draft, ctx()), []);
+  const volumeOnly = [
+    { workout_id: 12, exercises: [ex("Squat goblet", 3, 11, 16), ex("Pompes", 3, 10)] },
+    CURRENT[1],
+  ];
+  assertEquals(check(volumeOnly, ctx()), []);
+});
+
+Deno.test("hausse : charge ET volume sur un même exercice refusés (≈ +21 %)", () => {
+  // 3 × 10 à 16 kg → 3 × 11 à 17,5 kg : 480 → 577,5 kg soulevés.
+  const draft = [
+    { workout_id: 12, exercises: [ex("Squat goblet", 3, 11, 17.5), ex("Pompes", 3, 10)] },
+    CURRENT[1],
+  ];
+  const problems = check(draft, ctx());
+  assertEquals(problems.length, 1);
+  assertEquals(problems[0].includes("charge OU les séries × répétitions, pas les deux"), true);
+});
+
+Deno.test("toutes directions : repos jamais réduit", () => {
+  const shorter = (rest: number) => [
+    {
+      workout_id: 12,
+      exercises: [{ ...ex("Squat goblet", 2, 10, 16), rest_seconds: rest }, ex("Pompes", 3, 8)],
+    },
+    { workout_id: 15, exercises: [ex("Vélo 20 min", 1, 1), ex("Fentes", 2, 10)] },
+  ];
+  for (const direction of ["up", "down", "pain"] as const) {
+    const problems = check(shorter(0), ctx({ direction }));
+    assertEquals(
+      problems.some((p) => p.includes("repos de 0 s, 60 s au moins")),
+      true,
+      direction,
+    );
+  }
+  // Repos allongé : accepté.
+  assertEquals(check(shorter(90), ctx({ direction: "down" })), []);
 });
 
 Deno.test("hausse : au-delà de +10 % refusé (charge, volume, nouvelle charge, ajout, retrait)", () => {
@@ -173,7 +213,8 @@ Deno.test("hausse : au-delà de +10 % refusé (charge, volume, nouvelle charge, 
     { workout_id: 15, exercises: [ex("Fentes", 3, 10)] },
   ];
   const problems = check(draft, ctx());
-  assertEquals(problems.length, 5);
+  assertEquals(problems.length, 6);
+  assertEquals(problems.some((p) => p.includes("pas les deux")), true);
   assertEquals(problems.some((p) => p.includes("charge de 18 kg, 17.6 kg au plus")), true);
   assertEquals(problems.some((p) => p.includes("4 × 10, 33 répétitions au plus")), true);
   assertEquals(problems.some((p) => p.includes("n'ajoute pas de charge")), true);
@@ -250,6 +291,70 @@ Deno.test("douleur : exercice douloureux retiré, remplacement doux accepté, au
   assertEquals(problems.some((p) => p.includes("2 exercice(s) ajouté(s) pour 1 retiré(s)")), true);
   assertEquals(problems.some((p) => p.includes("8 séries au total, 6 au plus")), true);
   assertEquals(problems.some((p) => p.includes("3 × 11, 30 répétitions au plus")), true);
+});
+
+Deno.test("douleur : remplacement jamais plus intense que l'exercice retiré", () => {
+  const c = ctx({ direction: "pain", painfulExercises: ["Squat"] });
+  const replaced = (e: DraftExercise) => [
+    { workout_id: 12, exercises: [e, ex("Pompes", 3, 10)] },
+    CURRENT[1],
+  ];
+  const tooHard = "remplacement plus intense";
+  // Squat goblet 3 × 10 à 16 kg, 60 s de repos.
+  assertEquals(check(replaced(ex("Pont fessier", 3, 10, 16)), c), []);
+  assertEquals(check(replaced(ex("Pont fessier", 2, 10)), c), []);
+  assertEquals(
+    check(replaced(ex("Pont fessier", 3, 10, 100)), c).some((p) => p.includes(tooHard)),
+    true,
+  );
+  assertEquals(
+    check(replaced(ex("Pont fessier", 1, 50)), c).some((p) => p.includes(tooHard)),
+    true,
+  );
+  assertEquals(
+    check(replaced({ ...ex("Pont fessier", 3, 10), rest_seconds: 30 }), c)
+      .some((p) => p.includes(tooHard)),
+    true,
+  );
+
+  // Exercice retiré au poids du corps : aucune charge pour le remplacement.
+  assertEquals(isGentlerThan(ex("Gainage", 3, 10, 5), ex("Pompes", 3, 10)), false);
+  assertEquals(isGentlerThan(ex("Gainage", 3, 10), ex("Pompes", 3, 10)), true);
+
+  // Deux retraits, deux ajouts : chaque ajout doit trouver son propre exercice retiré.
+  const two = checkAdjustment(
+    {
+      workouts: [{
+        workout_id: 1,
+        exercises: [ex("Pont fessier", 3, 10, 16), ex("Gainage", 3, 10, 16)],
+      }],
+    },
+    [{ workout_id: 1, exercises: [ex("Squat goblet", 3, 10, 16), ex("Pompes", 3, 10)] }],
+    ctx({ direction: "pain", painfulExercises: ["Squat goblet", "Pompes"] }),
+  ).problems;
+  assertEquals(two.filter((p) => p.includes(tooHard)).length, 1);
+});
+
+Deno.test("douleur : message fidèle à ce qui a été fait, conseil santé toujours présent", () => {
+  assertEquals(PAIN_HEALTH_ADVICE.includes("professionnel de santé"), true);
+  const removed = painHealthMessage(1, 1);
+  const adapted = painHealthMessage(0, 2);
+  const nothing = painHealthMessage(0, 0);
+  for (const m of [removed, adapted, nothing]) assertEquals(m.endsWith(PAIN_HEALTH_ADVICE), true);
+  assertEquals(removed.includes("retiré les exercices concernés"), true);
+  assertEquals(adapted.includes("adapté tes prochaines séances"), true);
+  assertEquals(adapted.includes("retiré") || adapted.includes("allégé"), false);
+  assertEquals(nothing.includes("retiré") || nothing.includes("adapté"), false);
+
+  const painful = ["squat goblet"];
+  const withoutSquat = {
+    workouts: [{ workout_id: 12, exercises: [ex("Pompes", 3, 10)] }, CURRENT[1]],
+  };
+  assertEquals(removedPainfulCount(CURRENT, withoutSquat, painful), 1);
+  assertEquals(removedPainfulCount(CURRENT, { workouts: CURRENT }, painful), 0);
+  assertEquals(removedPainfulCount(CURRENT, null, painful), 0);
+  // Zone seule (aucun exercice coché) : rien n'est compté comme retiré.
+  assertEquals(removedPainfulCount(CURRENT, withoutSquat, []), 0);
 });
 
 // --- Repli en code ---------------------------------------------------------------------------
