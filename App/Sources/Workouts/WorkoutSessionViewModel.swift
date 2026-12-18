@@ -11,6 +11,7 @@ import JafatanCore
 final class WorkoutSessionViewModel: ObservableObject {
     static let completeLabel = "Série faite ✓"
     static let nextExerciseLabel = "Exercice suivant"
+    static let finishEarlyLabel = "Terminer la séance"
     static let finishedTitle = "Séance terminée, bravo ! 🎉"
     static let finishedText = "Tes séries sont enregistrées. Hydrate-toi et savoure, tu l'as bien mérité."
     static let permissionExplanation = "Pour que le minuteur de repos sonne même téléphone verrouillé, autorise les notifications."
@@ -43,6 +44,8 @@ final class WorkoutSessionViewModel: ObservableObject {
     @Published var notice: String?
     /// Instant du dernier rafraîchissement (retour au premier plan) : force le recalcul de l'affichage.
     @Published private(set) var lastRefresh: Date
+    /// `true` pendant l'enregistrement d'une série : un double appui est ignoré.
+    @Published private(set) var isSaving = false
 
     private let planViewModel: WorkoutPlanViewModel
     private let screen: ScreenAwakeControlling
@@ -131,7 +134,7 @@ final class WorkoutSessionViewModel: ObservableObject {
     /// l'enregistre (iPhone puis serveur), lance le repos, puis passe à la série suivante.
     /// Dernière série : la séance est marquée terminée.
     func completeSet() async {
-        guard let exercise = currentExercise, let setNumber = session.setNumber else { return }
+        guard !isSaving, let exercise = currentExercise, let setNumber = session.setNumber else { return }
         let values: WorkoutSetInput.Values
         do {
             values = try WorkoutSetInput.validate(reps: repsText, load: loadText)
@@ -140,6 +143,8 @@ final class WorkoutSessionViewModel: ObservableObject {
             return
         }
         inputError = nil
+        isSaving = true
+        defer { isSaving = false }
         let set = DoneSet(workoutExerciseId: exercise.id, setNumber: setNumber,
                           repsDone: values.reps, loadKg: values.loadKg, doneAt: now())
         doneSets.removeAll { $0.isSameSet(as: set) }
@@ -165,11 +170,21 @@ final class WorkoutSessionViewModel: ObservableObject {
         prefill()
     }
 
+    /// « Terminer la séance » sur le dernier exercice, sans faire les séries restantes.
+    var canFinishEarly: Bool { !isFinished && !session.isFinished && session.isLastExercise }
+
     /// Termine la séance : marquée faite (iPhone puis serveur), écran et minuteur rétablis.
+    /// Le formulaire de ressenti s'affiche ensuite.
     func finish() async {
+        guard !isFinished else { return }
         stop()
         isFinished = true
         await planViewModel.markDone(workoutId: workout.id)
+    }
+
+    /// État du formulaire de ressenti de cette séance (JAF-32).
+    func makeFeedbackViewModel() -> WorkoutFeedbackViewModel {
+        WorkoutFeedbackViewModel(workout: workout, planViewModel: planViewModel)
     }
 
     func dismissInputError() {

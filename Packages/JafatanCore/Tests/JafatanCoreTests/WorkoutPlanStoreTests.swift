@@ -111,4 +111,59 @@ final class WorkoutPlanStoreTests: XCTestCase {
         XCTAssertEqual(merged.plan.workout(id: 1)?.status, .done)
         XCTAssertEqual(merged.pendingSets, [pending])
     }
+
+    // MARK: - Ressentis et ajustements en attente (JAF-32)
+
+    func testFeedbackQueuedOncePerWorkoutWithAdjust() {
+        let first = WorkoutFeedback(workoutId: 1, difficulty: 3, fatigue: 3, enjoyment: 4)
+        let corrected = WorkoutFeedback(workoutId: 1, difficulty: 5, fatigue: 4, enjoyment: 2)
+        let cached = CachedWorkoutPlan(ownerId: owner, plan: WorkoutTestData.plan(), savedAt: date)
+            .recordingFeedback(first, at: date)
+            .recordingFeedback(corrected, at: date)
+        XCTAssertEqual(cached.pendingFeedback, [corrected])
+        XCTAssertEqual(cached.pendingAdjust, [1])
+        XCTAssertEqual(cached.pendingCount, 2)
+        XCTAssertTrue(cached.hasPending)
+
+        // Ressenti envoyé : l'ajustement reste en file jusqu'à sa propre réponse.
+        let sent = cached.removingSent(feedback: [corrected], at: date)
+        XCTAssertEqual(sent.pendingFeedback, [])
+        XCTAssertEqual(sent.pendingAdjust, [1])
+        XCTAssertFalse(sent.removingSent(adjusted: [1], at: date).hasPending)
+        // Un ressenti corrigé pendant l'envoi reste en file.
+        XCTAssertEqual(cached.removingSent(feedback: [first], at: date).pendingFeedback, [corrected])
+    }
+
+    func testFeedbackQueueSurvivesRoundTripAndPlanReplacement() throws {
+        let store = makeStore()
+        let feedback = WorkoutFeedback(workoutId: 1, difficulty: 2, fatigue: 2, enjoyment: 5,
+                                       pain: true, painArea: "Genou", painExerciseIds: [11],
+                                       comment: "Top")
+        let cached = CachedWorkoutPlan(ownerId: owner, plan: WorkoutTestData.plan(), savedAt: date)
+            .recordingFeedback(feedback, at: date)
+            .replacingPlan(with: WorkoutTestData.plan(), at: date)
+        XCTAssertEqual(cached.pendingFeedback, [feedback])
+        XCTAssertEqual(cached.pendingAdjust, [1])
+        try store.save(cached)
+        XCTAssertEqual(store.cached(for: owner), cached)
+        // Lié au compte : un autre compte ne voit pas la file.
+        XCTAssertNil(store.cached(for: UUID()))
+    }
+
+    func testCacheWrittenBeforeFeedbackStillReadable() throws {
+        let store = makeStore()
+        let old = CachedWorkoutPlan(ownerId: owner, plan: WorkoutTestData.plan(), savedAt: date)
+            .markingDone(workoutId: 1, at: date)
+        // Fichier au format JAF-31 : sans pendingFeedback ni pendingAdjust.
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as! [String: Any]
+        json.removeValue(forKey: "pendingFeedback")
+        json.removeValue(forKey: "pendingAdjust")
+        try FileManager.default.createDirectory(at: store.fileURL.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: json).write(to: store.fileURL)
+        let loaded = store.cached(for: owner)
+        XCTAssertEqual(loaded?.pendingDone, [1])
+        XCTAssertEqual(loaded?.pendingFeedback, [])
+        XCTAssertEqual(loaded?.pendingAdjust, [])
+    }
 }

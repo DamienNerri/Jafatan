@@ -49,3 +49,21 @@ export function durationRange(sessionMinutes: number): { min: number; max: numbe
     ),
   };
 }
+
+// --- Ajustement après un ressenti (JAF-32) ----------------------------------------------------
+// Échelle de 1 à 5 du schéma SQL (`workout_feedback`). La fiche Agent Programme sportif parle
+// d'une échelle de 1 à 10 : 6/10 ≈ 3/5, 9/10 ≈ 5/5.
+
+/** Hausse au plus (en %) d'une charge ou d'un volume (séries × répétitions), une fois par semaine. */
+export const MAX_WEEKLY_PROGRESSION_PERCENT = 10;
+
+/** Baisse au moins (en %) du volume de chaque séance restante après une séance trop dure. */
+export const DELOAD_PERCENT = 10;
+
+/** Séance facile : difficulté au plus 3 sur 5 ET toutes les répétitions prévues faites. */
+export const EASY_MAX_DIFFICULTY = 3;
+
+/** Séance dure : difficulté 5 sur 5, OU fatigue au moins 4 sur 5, OU 20 % de répétitions ratées. */
+export const HARD_DIFFICULTY = 5;
+export const HIGH_FATIGUE = 4;
+export const HARD_MISSED_REPS_PERCENT = 20;
