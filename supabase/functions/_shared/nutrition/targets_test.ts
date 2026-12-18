@@ -11,6 +11,7 @@ import {
   makeBodyProfile,
   minimumCalories,
   PACES,
+  proteinReferenceWeightKg,
   Sex,
   SEXES,
   swiftRound,
@@ -71,12 +72,11 @@ Deno.test("plancher du sexe jamais franchi (petite femme âgée sédentaire) : 1
   assertClose(targetCalories(p, "loseWeight", "fast"), 1200);
 });
 
-Deno.test("perte : jamais sous le métabolisme de base ni sous le plancher", () => {
+Deno.test("perte : jamais sous le plancher du sexe", () => {
   for (const sex of SEXES) {
     for (const pace of PACES) {
       const p = profile({ weight: 120, height: 190, age: 25, sex, activity: "sedentary" });
       const t = targetCalories(p, "loseWeight", pace);
-      assertEquals(t >= basalMetabolicRate(p), true);
       assertEquals(t >= minimumCalories(sex), true);
       assertEquals(t >= dailyCalorieFloor(p, "loseWeight"), true);
     }
@@ -93,9 +93,9 @@ Deno.test("déficit et surplus restent modérés (mêmes valeurs que JafatanCore
   assertEquals(PACES.map((p) => adjustment("gainMass", p)), [0.05, 0.10, 0.15]);
 });
 
-Deno.test("plancher journalier : max(BMR, plancher) en perte, plancher du sexe sinon", () => {
+Deno.test("plancher journalier : plancher du sexe, quel que soit l'objectif", () => {
   const p = profile();
-  assertEquals(dailyCalorieFloor(p, "loseWeight"), 1780);
+  assertEquals(dailyCalorieFloor(p, "loseWeight"), 1500);
   assertEquals(dailyCalorieFloor(p, "gainMass"), 1500);
   const f = profile({ weight: 50, height: 155, age: 60, sex: "female", activity: "sedentary" });
   assertEquals(dailyCalorieFloor(f, "loseWeight"), 1200);
@@ -113,6 +113,23 @@ Deno.test("protéines selon l'objectif : 160 g en perte, 144 g en prise de masse
   const p = profile({ weight: 80 });
   assertEquals(targets(p, "loseWeight", "slow").proteinG, 160);
   assertEquals(targets(p, "gainMass", "slow").proteinG, 144);
+});
+
+Deno.test("le métabolisme de base n'est plus un plancher", () => {
+  const p = profile({ weight: 110, height: 180, age: 30, activity: "sedentary" });
+  assertClose(targetCalories(p, "loseWeight", "fast"), 1996.8);
+});
+
+Deno.test("protéines : poids plafonné à un IMC de 25 (162 g et non 220 g)", () => {
+  const p = profile({ weight: 110, height: 180, age: 30, activity: "light" });
+  assertClose(proteinReferenceWeightKg(p), 81);
+  assertEquals(targets(p, "loseWeight", "fast"), {
+    calories: 2288,
+    proteinG: 162,
+    carbsG: 266,
+    fatG: 64,
+  });
+  assertEquals(proteinReferenceWeightKg(profile()), 80);
 });
 
 Deno.test("cibles complètes d'un cas de référence (homme 80 kg, modéré, perte modérée)", () => {

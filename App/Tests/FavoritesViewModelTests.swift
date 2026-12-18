@@ -288,7 +288,7 @@ final class MealPlanFavoritePlacementTests: XCTestCase {
     func testFloorComesFromCore() {
         let viewModel = makeViewModel()
         XCTAssertEqual(viewModel.targetCalories, 2345)
-        XCTAssertEqual(viewModel.floorCalories, 1780, accuracy: 0.001)
+        XCTAssertEqual(viewModel.floorCalories, 1500, accuracy: 0.001)
     }
 
     func testPreviewServingsComputedInCode() throws {

@@ -146,11 +146,9 @@ final class FavoritePlacementTests: XCTestCase {
 
     func testDailyCalorieFloor() throws {
         let man = try BodyProfile(weightKg: 80, heightCm: 180, ageYears: 30, sex: .male, activity: .moderate)
-        // Métabolisme de base : 800 + 1125 − 150 + 5 = 1780 kcal.
-        XCTAssertEqual(NutritionCalculator.dailyCalorieFloor(man, goal: .loseWeight), 1780, accuracy: 0.001)
+        XCTAssertEqual(NutritionCalculator.dailyCalorieFloor(man, goal: .loseWeight), 1500)
         XCTAssertEqual(NutritionCalculator.dailyCalorieFloor(man, goal: .gainMass), 1500)
         let woman = try BodyProfile(weightKg: 50, heightCm: 160, ageYears: 60, sex: .female, activity: .sedentary)
-        // Métabolisme de base 1039 kcal : le plancher du sexe (1200) l'emporte.
         XCTAssertEqual(NutritionCalculator.dailyCalorieFloor(woman, goal: .loseWeight), 1200)
     }
 }

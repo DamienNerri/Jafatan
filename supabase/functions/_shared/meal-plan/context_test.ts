@@ -14,7 +14,7 @@ const PREFS = {
 };
 
 // Homme, 80 kg, 180 cm, 30 ans, activité modérée, perte modérée : cible 2345 kcal,
-// plancher 1780 kcal (métabolisme de base).
+// plancher 1500 kcal.
 function profileRow(extra: Partial<ProfileRecord> = {}): ProfileRecord {
   return {
     weight_kg: "80.00",
@@ -47,8 +47,8 @@ Deno.test("ajustement du bilan appliqué aux cibles du prochain plan", () => {
   assertEquals(context({ calorie_adjustment_kcal: "-200" }).targets.calories, 2145);
 });
 
-Deno.test("ajustement borné à ±300 et plancher inchangé", () => {
+Deno.test("ajustement borné à ±300 et plancher du sexe", () => {
   const ctx = context({ calorie_adjustment_kcal: -5000 });
   assertEquals(ctx.targets.calories, 2045);
-  assertEquals(ctx.floorKcal, 1780);
+  assertEquals(ctx.floorKcal, 1500);
 });

@@ -99,33 +99,40 @@ export function totalDailyEnergyExpenditure(p: BodyProfile): number {
 }
 
 /**
- * Plancher journalier d'un plan de repas : en perte de poids, jamais sous le métabolisme de base
- * ni sous le plancher du sexe ; sinon le plancher du sexe.
+ * Plancher journalier d'un plan de repas : le plancher du sexe, quel que soit l'objectif. Le
+ * métabolisme de base n'est plus un plancher (validé par Damien, JAF-48).
  */
-export function dailyCalorieFloor(p: BodyProfile, goal: Goal): number {
-  return goal === "loseWeight"
-    ? Math.max(basalMetabolicRate(p), minimumCalories(p.sex))
-    : minimumCalories(p.sex);
+export function dailyCalorieFloor(p: BodyProfile, _goal: Goal): number {
+  return minimumCalories(p.sex);
 }
 
-/** Calories cibles. En perte de poids, jamais sous le métabolisme de base ni sous le plancher. */
+/** Calories cibles. En perte de poids, jamais sous le plancher du sexe. */
 export function targetCalories(p: BodyProfile, goal: Goal, pace: Pace): number {
   const target = totalDailyEnergyExpenditure(p) * (1 + adjustment(goal, pace));
   return goal === "loseWeight" ? Math.max(target, dailyCalorieFloor(p, goal)) : target;
 }
 
 /**
- * Cibles complètes. Protéines : 2,0 g/kg en perte, 1,8 g/kg en prise de masse.
- * Lipides : 25 % des calories. Glucides : le reste.
+ * Cibles complètes. Protéines : 2,0 g/kg en perte, 1,8 g/kg en prise de masse, sur
+ * `proteinReferenceWeightKg`. Lipides : 25 % des calories. Glucides : le reste.
  */
 export function targets(p: BodyProfile, goal: Goal, pace: Pace): NutritionTargets {
   return macros(swiftRound(targetCalories(p, goal, pace)), p, goal);
 }
 
+/** IMC au-delà duquel le poids ne compte plus dans la cible de protéines. */
+export const PROTEIN_REFERENCE_BMI = 25;
+
+/** Poids de référence des protéines : le poids réel, plafonné à celui d'un IMC de 25 (JAF-48). */
+export function proteinReferenceWeightKg(p: BodyProfile): number {
+  const heightM = p.heightCm / 100;
+  return Math.min(p.weightKg, PROTEIN_REFERENCE_BMI * heightM * heightM);
+}
+
 /** Macros pour des calories déjà arrondies. */
 function macros(calories: number, p: BodyProfile, goal: Goal): NutritionTargets {
   const proteinPerKg = goal === "loseWeight" ? 2.0 : 1.8;
-  const protein = swiftRound(p.weightKg * proteinPerKg);
+  const protein = swiftRound(proteinReferenceWeightKg(p) * proteinPerKg);
   const fat = swiftRound(calories * 0.25 / 9);
   const carbs = Math.max(0, swiftRound((calories - protein * 4 - fat * 9) / 4));
   return { calories, proteinG: protein, carbsG: carbs, fatG: fat };

@@ -66,7 +66,7 @@ const PREFS = {
 };
 
 // Homme, 80 kg, 180 cm, 30 ans, activité modérée, perte modérée :
-// cible 2345 kcal, plancher 1780 kcal, bornes du jour [2110,5 ; 2579,5].
+// cible 2345 kcal, plancher 1500 kcal, bornes du jour [2110,5 ; 2579,5].
 function profileRow(prefs: unknown = PREFS): ProfileRecord {
   return {
     weight_kg: "80.00",
@@ -278,7 +278,7 @@ Deno.test("le total du jour reste dans les bornes, jamais sous le plancher", asy
   await handlePlaceFavorite(request(), s.deps);
   const dayKcal = 661 + 822.1 + 508.5 * s.saved[0].p_servings;
   assertEquals(dayKcal >= 2110.5 && dayKcal <= 2579.5, true);
-  assertEquals(dayKcal >= 1780, true);
+  assertEquals(dayKcal >= 1500, true);
 });
 
 // --- Refus ---------------------------------------------------------------------------------

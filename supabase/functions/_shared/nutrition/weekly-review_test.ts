@@ -134,9 +134,9 @@ Deno.test("plancher jamais franchi, quel que soit l'ajustement", () => {
       }
     }
   }
-  // Petit profil : −300 kcal ramenés au plancher (métabolisme de base 1320,25).
+  // Petit profil : −300 kcal ramenés au plancher (1200).
   const p = profile({ weight: 60, height: 165, sex: "female", activity: "sedentary" });
-  assertClose(adjustedCalories(p, "loseWeight", "moderate", -300), 1320.25);
+  assertClose(adjustedCalories(p, "loseWeight", "moderate", -300), 1200);
 });
 
 // --- Fenêtres et données minimales ------------------------------------------------------------

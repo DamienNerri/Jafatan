@@ -58,12 +58,11 @@ final class NutritionCalculatorTests: XCTestCase {
         XCTAssertEqual(target, 1200, accuracy: 0.001)
     }
 
-    func testWeightLossNeverGoesBelowBasalMetabolicRate() throws {
+    func testWeightLossNeverGoesBelowSexFloorForAnyPace() throws {
         for sex in Sex.allCases {
             for pace in Pace.allCases {
                 let p = try profile(weight: 120, height: 190, age: 25, sex: sex, activity: .sedentary)
                 let target = NutritionCalculator.targetCalories(p, goal: .loseWeight, pace: pace)
-                XCTAssertGreaterThanOrEqual(target, NutritionCalculator.basalMetabolicRate(p))
                 XCTAssertGreaterThanOrEqual(target, NutritionCalculator.minimumCalories(for: sex))
             }
         }
@@ -90,6 +89,24 @@ final class NutritionCalculatorTests: XCTestCase {
         let p = try profile(weight: 80)
         XCTAssertEqual(NutritionCalculator.targets(p, goal: .loseWeight, pace: .slow).proteinG, 160)
         XCTAssertEqual(NutritionCalculator.targets(p, goal: .gainMass, pace: .slow).proteinG, 144)
+    }
+
+    func testBasalMetabolicRateIsNoLongerAFloor() throws {
+        // BMR 2080 ; sédentaire, allure rapide : 2080 × 1,2 × 0,8 = 1996,8 kcal.
+        let p = try profile(weight: 110, height: 180, age: 30, activity: .sedentary)
+        XCTAssertEqual(NutritionCalculator.targetCalories(p, goal: .loseWeight, pace: .fast), 1996.8, accuracy: 0.001)
+    }
+
+    func testProteinWeightIsCappedAtBMI25() throws {
+        // 110 kg pour 180 cm : IMC 34 → poids de référence 25 × 1,8² = 81 kg → 162 g (et non 220 g).
+        let p = try profile(weight: 110, height: 180, age: 30, activity: .light)
+        XCTAssertEqual(NutritionCalculator.proteinReferenceWeightKg(p), 81, accuracy: 0.0001)
+        XCTAssertEqual(
+            NutritionCalculator.targets(p, goal: .loseWeight, pace: .fast),
+            NutritionTargets(calories: 2288, proteinG: 162, carbsG: 266, fatG: 64)
+        )
+        // Sous un IMC de 25 : poids réel.
+        XCTAssertEqual(NutritionCalculator.proteinReferenceWeightKg(try profile()), 80)
     }
 
     // MARK: - Validation du profil
