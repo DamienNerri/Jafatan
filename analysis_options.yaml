@@ -1,0 +1,31 @@
+# Règles d'analyse statique (linter) du projet.
+# Base : very_good_analysis (ensemble strict et maintenu de règles Dart/Flutter).
+# Lancer l'analyse : `flutter analyze` (IntelliJ l'affiche aussi en direct).
+include: package:very_good_analysis/analysis_options.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - "**/*.g.dart"
+    - "**/*.freezed.dart"
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  errors:
+    # Ces oublis sont de vrais bugs : on les traite comme des erreurs.
+    missing_required_param: error
+    missing_return: error
+    unawaited_futures: error
+
+linter:
+  rules:
+    # Pas de documentation obligatoire sur toutes les API publiques (app, pas une librairie).
+    public_member_api_docs: false
+    # Lignes de 100 caractères max, cohérent avec la config du formateur ci-dessous.
+    lines_longer_than_80_chars: false
+
+formatter:
+  page_width: 100

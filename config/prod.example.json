@@ -1,0 +1,5 @@
+{
+  "API_BASE_URL": "https://api.mondomaine.fr",
+  "API_KEY": "APP_AUTH_KEY de production (dans /opt/buildyourfuture/.env sur le VPS)",
+  "PROFILE_ID": ""
+}
